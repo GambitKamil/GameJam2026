@@ -318,6 +318,13 @@ public static class PrisonerSetup
             clip.heightFromFeet = false;
             clip.lockRootPositionXZ = true;
             clip.keepOriginalPositionXZ = false;   // Based Upon: Center of Mass
+            if (name == "WakeUp")
+            {
+                // Lying down, the body orientation and centre of mass swing 90 degrees and slide the
+                // whole clip sideways. Keep the Blender root so the bed stays behind the hero along X.
+                clip.keepOriginalOrientation = true;
+                clip.keepOriginalPositionXZ = true;
+            }
         }
 
         return clips;
@@ -349,7 +356,7 @@ public static class PrisonerSetup
         // Already built: keep it untouched so re-running Setup does not churn the asset in git.
         string[] required = { "Idle", "Walk", "CrouchIdle", "SneakWalk" };
         ChildAnimatorState[] existing = controller.layers[0].stateMachine.states;
-        if (controller.parameters.Length == 4 && required.All(name =>
+        if (controller.parameters.Length == 5 && required.Concat(ActionStates).All(name =>
                 existing.Any(s => s.state.name == name && s.state.motion != null)))
             return;
 
@@ -359,6 +366,7 @@ public static class PrisonerSetup
         controller.AddParameter("WalkMul", AnimatorControllerParameterType.Float);
         controller.AddParameter("SneakMul", AnimatorControllerParameterType.Float);
         controller.AddParameter("Crouch", AnimatorControllerParameterType.Bool);
+        controller.AddParameter("ActionMul", AnimatorControllerParameterType.Float);
         AnimatorControllerParameter[] parameters = controller.parameters;
         foreach (var parameter in parameters)
             if (parameter.type == AnimatorControllerParameterType.Float)
@@ -389,7 +397,27 @@ public static class PrisonerSetup
         Link(walk, sneak, 0.25f, Crouch(true));
         Link(sneak, walk, 0.25f, Crouch(false));
 
+        // Action states have no transitions: PrisonerAnimatorBridge cross-fades into them from
+        // CellMotion's gestures and back to Idle when the action is over.
+        for (int i = 0; i < ActionStates.Length; i++)
+        {
+            AnimatorState action = State(machine, ActionStates[i], new Vector3(800f, i * 70f), "ActionMul");
+            // The clip lies on its left side; mirrored, the head rests on the bunk's pillow end.
+            action.mirror = ActionStates[i] == "WakeUp";
+            action.iKOnFeet = false;
+        }
+
         EditorUtility.SetDirty(controller);
+    }
+
+    static readonly string[] ActionStates = { "WakeUp", "Reach", "PickUp", "OpenDoor", "PushCart", "Throw", "EatBread" };
+
+    [MenuItem("Tools/Prisoner/Rebuild Animator Controller")]
+    public static void RebuildController()
+    {
+        BuildController();
+        AssetDatabase.SaveAssets();
+        Debug.Log("Prisoner setup: Animator Controller rebuilt with locomotion and action states.");
     }
 
     static AnimatorState State(AnimatorStateMachine machine, string clip, Vector3 position, string multiplier = null)
