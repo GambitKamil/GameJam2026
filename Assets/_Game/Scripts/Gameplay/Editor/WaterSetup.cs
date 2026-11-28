@@ -27,6 +27,7 @@ public static class WaterSetup
         Mat("WaterSplashDots", "GameJam/WaterSplashParticle").SetFloat("_Softness", 0.7f);
         var ring = Mat("WaterSplashRing", "GameJam/WaterSplashParticle");
         ring.SetFloat("_Ring", 1f); ring.SetFloat("_Softness", 0.4f);
+        Mat("PrisonWaterVolume", "GameJam/PrisonWaterVolume");
 
         // Blender props: the valve keeps its "Turn" take as a legacy clip, the ladder is static.
         var valve = (ModelImporter)AssetImporter.GetAtPath(Props + "ValveWheel/ValveWheel.fbx");
@@ -103,19 +104,23 @@ public static class WaterSetup
         data.FindProperty("surfaceMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>(Dir + "PrisonWater.mat");
         data.FindProperty("splashDots").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>(Dir + "WaterSplashDots.mat");
         data.FindProperty("splashRing").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>(Dir + "WaterSplashRing.mat");
+        data.FindProperty("volumeMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>(Dir + "PrisonWaterVolume.mat");
         data.ApplyModifiedPropertiesWithoutUndo();
         surface.enabled = false; surface.enabled = true;
 
         // The clips are authored against these props: the wheel centre 0.46 m ahead of the treading prisoner's
         // root and 1.42 m above it, the ladder 0.24 m ahead of the climber (who rises 0.45 m/s).
-        var face = Quaternion.Euler(0f, -90f, 0f);
-        Vector3 valveHero = new Vector3(2.6f, -1.3f, 0.8f), ladderHero = new Vector3(-4f, -1.2f, 1.4f);
-        Prisoner("Fall_Flail_Loop", new Vector3(0f, 1.3f, 0.4f), face, 0f);
+        // The valve is on the back wall under the water and faces the camera; the prisoner faces the wall.
+        // Wheel centre relative to his root: 0.40 m ahead, 1.30 m up, 0.30 m to his left (not hidden by his head).
+        var wallward = Quaternion.identity;
+        Vector3 valveHero = new Vector3(2.4f, -2.6f, 1.25f), ladderHero = new Vector3(-4f, -1.2f, 1.4f);
+        Prisoner("Fall_Flail_Loop", new Vector3(0f, 1.3f, 0.4f), Quaternion.Euler(0f, -90f, 0f), 0f);
         Prisoner("Water_Tread_Loop", new Vector3(-1.6f, -1.3f, 0.4f), Quaternion.Euler(0f, 160f, 0f), 0f);
-        Prisoner("TurnValve_Water", valveHero, face, 0f);
+        Prisoner("TurnValve_Water", valveHero, wallward, 0f);
+        Prisoner("Swim_Up_Loop", new Vector3(0.6f, -2.2f, 0.6f), wallward, 0f);
         Prisoner("ClimbLadder_Loop", ladderHero, Quaternion.identity, 0.45f);
         // Measured in the sandbox: the wheel needs a quarter turn more than the prisoner to face him.
-        var valve = Place("ValveWheel", valveHero + face * new Vector3(0f, 1.42f, 0.46f), face * Quaternion.Euler(0f, 90f, 0f));
+        var valve = Place("ValveWheel", valveHero + wallward * new Vector3(-0.30f, 1.30f, 0.40f), wallward * Quaternion.Euler(0f, 90f, 0f));
         if (valve != null)
         {
             var spin = valve.GetComponentInChildren<Animation>();
@@ -146,6 +151,7 @@ public static class WaterSetup
         data.FindProperty("state").stringValue = state;
         data.FindProperty("riseSpeed").floatValue = rise;
         data.ApplyModifiedPropertiesWithoutUndo();
+        go.AddComponent<UnderwaterBubbles>();
     }
 
     // The prop goes under a holder named "<Prop> holder"; the FBX root keeps the importer's Blender Z-up rotation.

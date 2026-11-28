@@ -14,6 +14,8 @@ public sealed class WaterSurface : MonoBehaviour
     [SerializeField] private Material surfaceMaterial;
     [SerializeField] private Material splashDots;
     [SerializeField] private Material splashRing;
+    [Tooltip("GameJam/PrisonWaterVolume: the murky body of water seen from the side (front face of the pool).")]
+    [SerializeField] private Material volumeMaterial;
     [Tooltip("Fall speed (m/s) that gives a full-size splash.")]
     [SerializeField] private float fullSplashSpeed = 7f;
     [Tooltip("Random drips from the ceiling pipes: seconds between them (0 = off).")]
@@ -49,6 +51,37 @@ public sealed class WaterSurface : MonoBehaviour
         if (Application.isPlaying && Camera.main != null)
             Camera.main.depthTextureMode |= DepthTextureMode.Depth;
         nextDrip = Time.time + dripInterval;
+        BuildVolume();
+    }
+
+    // Front face of the pool, facing the side camera (-Z), from the surface down to `depth`.
+    private void BuildVolume()
+    {
+        Transform old = transform.Find("Water volume");
+        if (volumeMaterial == null)
+        {
+            if (old != null) DestroyImmediate(old.gameObject);
+            return;
+        }
+        GameObject quad;
+        if (old != null) quad = old.gameObject;
+        else
+        {
+            quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.name = "Water volume";
+            DestroyImmediate(quad.GetComponent<Collider>());
+            quad.transform.SetParent(transform, false);
+        }
+        quad.hideFlags = HideFlags.DontSave;
+        quad.transform.localPosition = new Vector3(0f, -depth * 0.5f, -size.y * 0.5f);
+        quad.transform.localRotation = Quaternion.identity;
+        quad.transform.localScale = new Vector3(size.x, depth, 1f);
+        var r = quad.GetComponent<MeshRenderer>();
+        r.sharedMaterial = volumeMaterial;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        volumeMaterial.SetFloat("_Level", Level);
+        volumeMaterial.SetFloat("_Depth", depth);
     }
 
     private void OnValidate()

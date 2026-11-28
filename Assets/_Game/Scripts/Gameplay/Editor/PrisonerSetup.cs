@@ -21,7 +21,7 @@ public static class PrisonerSetup
     static readonly HashSet<string> LoopingClips = new HashSet<string>
         { "Idle", "Walk", "CrouchIdle", "SneakWalk", "PullRod", "PushCart",
           "Run_Loop", "Crouch_Walk", "HideInBasket_Idle", "ColdShiver_Loop", "PushCrate", "Jump_Air", "Run_Jump_Air",
-          "Fall_Flail_Loop", "Water_Tread_Loop", "ClimbLadder_Loop" };
+          "Fall_Flail_Loop", "Water_Tread_Loop", "ClimbLadder_Loop", "Swim_Up_Loop" };
 
     // Locomotion clips travel in Blender; here the Rigidbody moves the hero, so their XZ travel is
     // dropped (root motion is not applied). Action clips keep it baked so he visibly runs under a gate.
@@ -32,7 +32,8 @@ public static class PrisonerSetup
     // Clips staged against a prop (valve 0.46 m ahead, ladder 0.24 m ahead): keep the Blender root exactly,
     // so the hands land on the prop placed by those offsets.
     static readonly HashSet<string> OriginalRootClips = new HashSet<string>
-        { "WakeUp", "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water", "ClimbLadder_Loop" };
+        { "WakeUp", "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water", "ClimbLadder_Loop",
+          "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp" };
 
     [MenuItem("Tools/Prisoner/Setup")]
     public static void Setup()
@@ -475,7 +476,8 @@ public static class PrisonerSetup
     static readonly string[] ActionStates = { "WakeUp", "Reach", "PickUp", "OpenDoor", "PushCart", "Throw", "EatBread",
         "LiftGate", "PullFloorLever", "PullLeverOverhead", "ClimbUp", "JumpIntoBasket", "HideInBasket_Idle",
         "PushCrate", "ColdReaction", "PickUpKey", "PickUpRod", "ThrowBread",
-        "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water", "ClimbLadder_Loop" };
+        "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water", "ClimbLadder_Loop",
+        "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp" };
 
     [MenuItem("Tools/Prisoner/Rebuild Animator Controller")]
     public static void RebuildController()

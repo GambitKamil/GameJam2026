@@ -269,6 +269,9 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             case "Water_Tread_Loop": return 48f;
             case "TurnValve_Water": return 178f;
             case "ClimbLadder_Loop": return 40f;
+            case "Water_Plunge": return 60f;
+            case "Swim_Up_Loop": return 36f;
+            case "Surface_Gasp": return 45f;
             default: return 30f;
         }
     }
