@@ -264,6 +264,11 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             case "PickUpKey": return 48f;
             case "PickUpRod": return 61f;
             case "ThrowBread": return 48f;
+            case "Fall_Start": return 18f;
+            case "Fall_Flail_Loop": return 28f;
+            case "Water_Tread_Loop": return 48f;
+            case "TurnValve_Water": return 178f;
+            case "ClimbLadder_Loop": return 40f;
             default: return 30f;
         }
     }
