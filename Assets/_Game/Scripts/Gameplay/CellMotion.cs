@@ -41,6 +41,7 @@ public sealed partial class CellMotion : MonoBehaviour
     private float chew;
     private int facing = 1;
     private bool carryingRod;
+    private bool eating;
     private Vector3 handTarget;
     private float handTargetWeight;
     public int Facing => facing;
@@ -120,6 +121,7 @@ public sealed partial class CellMotion : MonoBehaviour
     private IEnumerator TakeBite(GameObject template)
     {
         Busy = true;
+        eating = true;
         PlayLibraryGesture(CellAnimationLibrary.Motion.TablePickup, 0.68f);
         var bite = Instantiate(template);
         bite.name = "Bread Bite";
@@ -167,6 +169,7 @@ public sealed partial class CellMotion : MonoBehaviour
     public void EndAction()
     {
         gestureDuration = 0f;
+        eating = false;
         armAngle = bend = chew = handTargetWeight = 0f;
         Busy = false;
     }
