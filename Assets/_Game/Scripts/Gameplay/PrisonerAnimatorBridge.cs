@@ -17,6 +17,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     static readonly int GroundedId = Animator.StringToHash("Grounded");
 
     const float Fps = 30f;
+    const float EatFrames = 66f;               // EatBread: bite at 16-18, tear at 21, chewing 30-52, swallow 54
     // WakeUp clip (model space, metres at scale 1): lying hips sit this far behind the root,
     // the lowest point of the lying body is this high, and the hero is standing at frame 112.
     const float WakeLyingDepth = 0.455f;
@@ -98,6 +99,8 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     {
         animator = GetComponent<Animator>();
         motion = GetComponentInParent<CellMotion>();
+        if (motion != null)
+            motion.BiteSeconds = EatFrames / Fps;
         player = GetComponentInParent<SideViewPlayer>();
         body = GetComponentInParent<Rigidbody>();
         animator.applyRootMotion = false;
@@ -194,8 +197,8 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             handledGestureStart = motion.GestureStart;
 
         if (eatingStarted)
-            // EatBread: bite at frame 25, chewing until 33; squeeze 0-33 into the code's bite.
-            StartAction("EatBread", 0f, 33f, motion.GestureDuration);
+            // EatBread plays whole at its own pace: CellMotion's bite lasts as long as the clip.
+            StartAction("EatBread", 0f, EatFrames, motion.GestureDuration);
         else if (gestureStarted)
             StartGesture(motion.Gesture, motion.GestureDuration);
 
@@ -252,7 +255,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             case "OpenDoor": return 70f;
             case "PushCart": return 32f;
             case "Throw": return 54f;
-            case "EatBread": return 72f;
+            case "EatBread": return EatFrames;
             case "LiftGate": return 158f;
             case "PullFloorLever": return 120f;
             case "PullLeverOverhead": return 120f;

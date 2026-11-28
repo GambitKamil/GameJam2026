@@ -118,20 +118,28 @@ public sealed partial class CellMotion : MonoBehaviour
         StartCoroutine(TakeBite(template));
     }
 
+    // How long a bite takes. The Blender prisoner sets it to its EatBread clip so the whole clip plays.
+    internal float BiteSeconds { get; set; } = 0.68f;
+
     private IEnumerator TakeBite(GameObject template)
     {
         Busy = true;
         eating = true;
-        PlayLibraryGesture(CellAnimationLibrary.Motion.TablePickup, 0.68f);
+        float total = BiteSeconds, k = total / 0.68f;
+        PlayLibraryGesture(CellAnimationLibrary.Motion.TablePickup, total);
         var bite = Instantiate(template);
         bite.name = "Bread Bite";
         bite.transform.localScale *= 0.62f;
         bite.SetActive(true);
-        for (float elapsed = 0; elapsed < 0.68f; elapsed += Time.deltaTime)
+        for (float elapsed = 0; elapsed < total; elapsed += Time.deltaTime)
         {
-            armAngle = 138f * Mathf.Clamp01(Mathf.Min(elapsed / 0.18f, (0.68f - elapsed) / 0.19f));
-            chew = elapsed >= 0.21f ? Mathf.Sin(elapsed * 51f) * 8f : 0f;
-            bite.SetActive(elapsed < 0.25f);
+            armAngle = 138f * Mathf.Clamp01(Mathf.Min(elapsed / (0.18f * k), (total - elapsed) / (0.19f * k)));
+            chew = elapsed >= 0.21f * k ? Mathf.Sin(elapsed * 51f) * 8f : 0f;
+            // A full clip keeps the piece in the fist while he chews; the bite (27%) leaves it smaller.
+            bool fullClip = k > 1.5f;
+            bite.SetActive(fullClip ? elapsed < total * 0.88f : elapsed < 0.25f);
+            if (fullClip && elapsed > total * 0.27f)
+                bite.transform.localScale = template.transform.localScale * 0.62f * 0.7f;
             bite.transform.position = hand.position;
             yield return null;
         }

@@ -355,9 +355,16 @@ public static class PrisonerSetup
     }
 
     // Clips baked into Prisoner_Final.fbx first; clips exported later live only in Prisoner@<Clip>.fbx.
+    // Clips re-authored after Prisoner_Final.fbx was exported: their own Prisoner@<Clip>.fbx wins over the
+    // older take of the same name inside the model file.
+    static readonly HashSet<string> ReauthoredClips = new HashSet<string> { "EatBread" };
+
     static AnimationClip Clip(string name)
     {
-        return FindClip(ModelPath, name) ?? FindClip($"{AnimationDir}/Prisoner@{name}.fbx", name);
+        string own = $"{AnimationDir}/Prisoner@{name}.fbx";
+        if (ReauthoredClips.Contains(name) && FindClip(own, name) != null)
+            return FindClip(own, name);
+        return FindClip(ModelPath, name) ?? FindClip(own, name);
     }
 
     static AnimationClip FindClip(string path, string name)
