@@ -12,6 +12,9 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     static readonly int SneakMulId = Animator.StringToHash("SneakMul");
     static readonly int CrouchId = Animator.StringToHash("Crouch");
     static readonly int ActionMulId = Animator.StringToHash("ActionMul");
+    static readonly int RunId = Animator.StringToHash("Run");
+    static readonly int RunMulId = Animator.StringToHash("RunMul");
+    static readonly int GroundedId = Animator.StringToHash("Grounded");
 
     const float Fps = 30f;
     // WakeUp clip (model space, metres at scale 1): lying hips sit this far behind the root,
@@ -27,6 +30,8 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     [SerializeField, Min(0.1f)] private float walkClipSpeed = 1.0f;
     [Tooltip("Ground speed of the SneakWalk clip in m/s at scale 1.")]
     [SerializeField, Min(0.1f)] private float sneakClipSpeed = 0.6f;
+    [Tooltip("Ground speed of the Run_Loop clip in m/s at scale 1.")]
+    [SerializeField, Min(0.1f)] private float runClipSpeed = 2.6f;
     [SerializeField, Range(0.05f, 1f)] private float minimumPlaybackRate = 0.25f;
     [SerializeField, Min(90f)] private float turnDegreesPerSecond = 900f;
     [SerializeField, Range(0.02f, 0.4f)] private float actionBlend = 0.12f;
@@ -55,9 +60,39 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     private bool wakePlaying;
     private float wakeStart;
     private float wakeRate = 1f;
+    private string heldState;
 
     public Transform BreadSocket => breadSocket;
     public Transform KeySocket => keySocket;
+    public bool InAction => inAction;
+
+    // Plays a whole action clip once at its natural rate (or squeezed into seconds), then returns to locomotion.
+    public void PlayAction(string state, float seconds = -1f)
+    {
+        if (wakePlaying || heldState != null)
+            return;
+        float frames = ClipFrames(state);
+        StartAction(state, 0f, frames, seconds > 0f ? seconds : frames / Fps);
+    }
+
+    // Keeps a looping action (pushing a crate, hiding in the cart) until ReleaseAction.
+    public void HoldAction(string state)
+    {
+        if (wakePlaying || heldState == state || !Has(state))
+            return;
+        heldState = state;
+        inAction = true;
+        animator.SetFloat(ActionMulId, 1f);
+        animator.CrossFadeInFixedTime(state, actionBlend);
+    }
+
+    public void ReleaseAction(string state)
+    {
+        if (heldState != state)
+            return;
+        heldState = null;
+        actionEnds = 0f;
+    }
 
     private void Awake()
     {
@@ -110,6 +145,10 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         animator.SetFloat(WalkMulId, Mathf.Max(minimumPlaybackRate, vx / (walkClipSpeed * modelScale)));
         animator.SetFloat(SneakMulId, Mathf.Max(minimumPlaybackRate, vx / (sneakClipSpeed * modelScale)));
         animator.SetBool(CrouchId, !busy && player != null && player.Crouching);
+        bool running = !busy && player != null && player.Running && vx > player.WalkSpeed * 1.1f;
+        animator.SetBool(RunId, running);
+        animator.SetFloat(RunMulId, Mathf.Max(minimumPlaybackRate, vx / (runClipSpeed * modelScale)));
+        animator.SetBool(GroundedId, busy || player == null || player.IsGrounded);
 
         if (UpdateWakeUp())
             return;
@@ -160,7 +199,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         else if (gestureStarted)
             StartGesture(motion.Gesture, motion.GestureDuration);
 
-        if (inAction && !busy && Time.time >= actionEnds)
+        if (inAction && heldState == null && !busy && Time.time >= actionEnds)
         {
             inAction = false;
             animator.SetFloat(ActionMulId, 1f);
@@ -214,6 +253,17 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             case "PushCart": return 32f;
             case "Throw": return 54f;
             case "EatBread": return 72f;
+            case "LiftGate": return 158f;
+            case "PullFloorLever": return 120f;
+            case "PullLeverOverhead": return 120f;
+            case "ClimbUp": return 100f;
+            case "JumpIntoBasket": return 155f;
+            case "HideInBasket_Idle": return 60f;
+            case "PushCrate": return 32f;
+            case "ColdReaction": return 48f;
+            case "PickUpKey": return 48f;
+            case "PickUpRod": return 61f;
+            case "ThrowBread": return 48f;
             default: return 30f;
         }
     }
