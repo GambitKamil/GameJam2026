@@ -19,7 +19,14 @@ public static class PrisonerSetup
     const string ModelObjectName = "Prisoner Model";
 
     static readonly HashSet<string> LoopingClips = new HashSet<string>
-        { "Idle", "Walk", "CrouchIdle", "SneakWalk", "PullRod", "PushCart" };
+        { "Idle", "Walk", "CrouchIdle", "SneakWalk", "PullRod", "PushCart",
+          "Run_Loop", "Crouch_Walk", "Crouch_Idle", "HideInBasket_Idle", "Jump_Air", "Run_Jump_Air" };
+
+    // Locomotion clips travel in Blender; here the Rigidbody moves the hero, so their XZ travel is
+    // dropped (root motion is not applied). Action clips keep it baked so he visibly runs under a gate.
+    static readonly HashSet<string> InPlaceClips = new HashSet<string>
+        { "Run_Start", "Run_Loop", "Run_Stop", "Walk_To_Run", "Run_To_Walk", "Run_Turn_L", "Run_Turn_R",
+          "Run_Jump_Start", "Run_Jump_Air", "Run_Jump_Land", "Jump_Start", "Jump_Air", "Jump_Land", "Crouch_Walk" };
 
     [MenuItem("Tools/Prisoner/Setup")]
     public static void Setup()
@@ -100,6 +107,8 @@ public static class PrisonerSetup
         for (int i = 0; i < legacy.Count; i++)
             visuals.GetArrayElementAtIndex(i).objectReferenceValue = legacy[i];
         bridgeData.ApplyModifiedProperties();
+        if (model.GetComponent<PrisonerSceneHooks>() == null)
+            Undo.AddComponent<PrisonerSceneHooks>(model.gameObject);
 
         foreach (var renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
@@ -239,7 +248,7 @@ public static class PrisonerSetup
         material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         material.renderQueue = -1;
         material.color = Color.white;
-        material.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture2D>(TextureDir + "/T_Prisoner_Albedo.png"));
+        material.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture2D>(TextureDir + "/T_Prisoner_Uniform_048.png"));
         material.SetTexture("_MetallicGlossMap", AssetDatabase.LoadAssetAtPath<Texture2D>(TextureDir + "/T_Prisoner_MetallicSmoothness.png"));
         material.EnableKeyword("_METALLICGLOSSMAP");
         material.SetFloat("_SmoothnessTextureChannel", 0f); // 0 = Metallic Alpha
@@ -325,6 +334,8 @@ public static class PrisonerSetup
                 clip.keepOriginalOrientation = true;
                 clip.keepOriginalPositionXZ = true;
             }
+            if (InPlaceClips.Contains(name))
+                clip.lockRootPositionXZ = false;
         }
 
         return clips;
@@ -336,9 +347,15 @@ public static class PrisonerSetup
         return bar >= 0 ? take.Substring(bar + 1) : take;
     }
 
+    // Clips baked into Prisoner_Final.fbx first; clips exported later live only in Prisoner@<Clip>.fbx.
     static AnimationClip Clip(string name)
     {
-        return AssetDatabase.LoadAllAssetsAtPath(ModelPath).OfType<AnimationClip>()
+        return FindClip(ModelPath, name) ?? FindClip($"{AnimationDir}/Prisoner@{name}.fbx", name);
+    }
+
+    static AnimationClip FindClip(string path, string name)
+    {
+        return AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
             .FirstOrDefault(c => c.name == name && !c.name.StartsWith("__preview__"));
     }
 
@@ -354,9 +371,10 @@ public static class PrisonerSetup
             ?? AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
 
         // Already built: keep it untouched so re-running Setup does not churn the asset in git.
-        string[] required = { "Idle", "Walk", "CrouchIdle", "SneakWalk" };
+        string[] required = { "Idle", "Walk", "CrouchIdle", "SneakWalk", "Run_Loop", "Jump_Air", "Jump_Land",
+            "Run_Jump_Air", "Crouch_Enter", "Crouch_Exit" };
         ChildAnimatorState[] existing = controller.layers[0].stateMachine.states;
-        if (controller.parameters.Length == 5 && required.Concat(ActionStates).All(name =>
+        if (controller.parameters.Length == 8 && required.Concat(ActionStates).All(name =>
                 existing.Any(s => s.state.name == name && s.state.motion != null)))
             return;
 
@@ -367,10 +385,17 @@ public static class PrisonerSetup
         controller.AddParameter("SneakMul", AnimatorControllerParameterType.Float);
         controller.AddParameter("Crouch", AnimatorControllerParameterType.Bool);
         controller.AddParameter("ActionMul", AnimatorControllerParameterType.Float);
+        controller.AddParameter("Run", AnimatorControllerParameterType.Bool);
+        controller.AddParameter("RunMul", AnimatorControllerParameterType.Float);
+        controller.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
         AnimatorControllerParameter[] parameters = controller.parameters;
         foreach (var parameter in parameters)
+        {
             if (parameter.type == AnimatorControllerParameterType.Float)
                 parameter.defaultFloat = parameter.name == "Speed" ? 0f : 1f;
+            if (parameter.name == "Grounded")
+                parameter.defaultBool = true;
+        }
         controller.parameters = parameters;
 
         AnimatorControllerLayer[] layers = controller.layers;
@@ -388,10 +413,41 @@ public static class PrisonerSetup
         AnimatorState sneak = State(machine, "SneakWalk", new Vector3(520f, 160f), "SneakMul");
         machine.defaultState = idle;
 
+        AnimatorState run = State(machine, "Run_Loop", new Vector3(520f, -160f), "RunMul");
+        AnimatorState jumpAir = State(machine, "Jump_Air", new Vector3(260f, -320f));
+        AnimatorState runJumpAir = State(machine, "Run_Jump_Air", new Vector3(520f, -320f));
+        AnimatorState jumpLand = State(machine, "Jump_Land", new Vector3(390f, -440f));
+        AnimatorState crouchEnter = State(machine, "Crouch_Enter", new Vector3(140f, 80f));
+        AnimatorState crouchExit = State(machine, "Crouch_Exit", new Vector3(380f, 80f));
+        foreach (AnimatorState air in new[] { jumpAir, runJumpAir, jumpLand })
+            air.iKOnFeet = false;
+
         Link(idle, walk, 0.15f, Speed(true));
         Link(walk, idle, 0.15f, Speed(false));
-        Link(idle, crouchIdle, 0.25f, Crouch(true));
-        Link(crouchIdle, idle, 0.25f, Crouch(false));
+        Link(walk, run, 0.2f, RunOn(true));
+        Link(run, walk, 0.2f, RunOn(false));
+        Link(run, idle, 0.2f, Speed(false));
+        Link(idle, jumpAir, 0.1f, Grounded(false));
+        Link(walk, jumpAir, 0.1f, Grounded(false));
+        Link(run, runJumpAir, 0.08f, Grounded(false));
+        Link(jumpAir, jumpLand, 0.06f, Grounded(true));
+        Link(runJumpAir, jumpLand, 0.06f, Grounded(true));
+        AnimatorStateTransition landed = jumpLand.AddTransition(idle);
+        landed.hasExitTime = true;
+        landed.exitTime = 0.7f;
+        landed.duration = 0.15f;
+
+        // The crouch "lean" in and out of the low stance.
+        Link(idle, crouchEnter, 0.1f, Crouch(true));
+        AnimatorStateTransition crouched = crouchEnter.AddTransition(crouchIdle);
+        crouched.hasExitTime = true;
+        crouched.exitTime = 0.85f;
+        crouched.duration = 0.12f;
+        Link(crouchIdle, crouchExit, 0.1f, Crouch(false));
+        AnimatorStateTransition stood = crouchExit.AddTransition(idle);
+        stood.hasExitTime = true;
+        stood.exitTime = 0.85f;
+        stood.duration = 0.12f;
         Link(crouchIdle, sneak, 0.15f, Speed(true));
         Link(sneak, crouchIdle, 0.15f, Speed(false));
         Link(walk, sneak, 0.25f, Crouch(true));
@@ -410,7 +466,9 @@ public static class PrisonerSetup
         EditorUtility.SetDirty(controller);
     }
 
-    static readonly string[] ActionStates = { "WakeUp", "Reach", "PickUp", "OpenDoor", "PushCart", "Throw", "EatBread" };
+    static readonly string[] ActionStates = { "WakeUp", "BedDismount", "Reach", "PickUp", "OpenDoor", "PushCart", "Throw",
+        "EatBread", "LiftGate", "PullLeverOverhead", "ClimbUp", "JumpIntoBasket", "HideInBasket_Idle", "PickUpKey",
+        "PickUpRod" };
 
     [MenuItem("Tools/Prisoner/Rebuild Animator Controller")]
     public static void RebuildController()
@@ -441,6 +499,12 @@ public static class PrisonerSetup
 
     static (AnimatorConditionMode, float, string) Crouch(bool on) =>
         (on ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f, "Crouch");
+
+    static (AnimatorConditionMode, float, string) RunOn(bool on) =>
+        (on ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f, "Run");
+
+    static (AnimatorConditionMode, float, string) Grounded(bool on) =>
+        (on ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f, "Grounded");
 
     static void Link(AnimatorState from, AnimatorState to, float duration, (AnimatorConditionMode mode, float threshold, string parameter) condition)
     {
