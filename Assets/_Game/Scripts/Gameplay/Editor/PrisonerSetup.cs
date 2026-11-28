@@ -327,7 +327,8 @@ public static class PrisonerSetup
             clip.heightFromFeet = false;
             clip.lockRootPositionXZ = true;
             clip.keepOriginalPositionXZ = false;   // Based Upon: Center of Mass
-            if (name == "WakeUp")
+            // Staged clips replay the Blender set (bed, gate, cart) relative to the rig origin.
+            if (name == "WakeUp" || name == "LiftGate" || name == "JumpIntoBasket")
             {
                 // Lying down, the body orientation and centre of mass swing 90 degrees and slide the
                 // whole clip sideways. Keep the Blender root so the bed stays behind the hero along X.

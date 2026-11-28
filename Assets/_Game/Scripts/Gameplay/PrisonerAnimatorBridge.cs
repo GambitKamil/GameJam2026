@@ -62,14 +62,50 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     private float wakeRate = 1f;
     private string heldState;
 
+    // Blender-staged action (LiftGate, JumpIntoBasket): the model stands where the Blender rig stood.
+    private bool staged;
+    private Vector3 stagedAnchor;
+    private float stagedYaw;
+    private float stagedEnds;
+    private bool stagedCarry;
+    private float stagedCarryOffset;
+    private System.Action stagedDone;
+
     public Transform BreadSocket => breadSocket;
     public Transform KeySocket => keySocket;
     public bool InAction => inAction;
+    public bool Staged => staged;
+    // World point under the model's feet in its normal place.
+    public Vector3 FootPoint => transform.parent != null ? transform.parent.TransformPoint(baseLocalPosition) : transform.position;
+    public float ModelScale => transform.lossyScale.y;
+
+    // Replays a Blender-staged clip (import basis: Original), so its travel matches the staged prop.
+    // anchor: world point of the Blender rig origin (on the floor); direction: +1 / -1 along X.
+    // carryPlayer: the player root follows the hips, so he really ends where the clip ends.
+    public void PlayStaged(string state, Vector3 anchor, int direction, bool carryPlayer, System.Action done = null)
+    {
+        if (wakePlaying || staged || !Has(state))
+            return;
+        heldState = null;
+        staged = true;
+        stagedAnchor = anchor;
+        stagedYaw = direction >= 0 ? 90f : 270f;
+        yaw = stagedYaw;
+        stagedCarry = carryPlayer;
+        stagedCarryOffset = float.NaN;
+        stagedDone = done;
+        stagedEnds = Time.time + ClipFrames(state) / Fps;
+        inAction = true;
+        animator.SetFloat(ActionMulId, 1f);
+        animator.Play(state, 0, 0f);
+        if (carryPlayer && player != null)
+            player.SetDoorwayWalk(true);
+    }
 
     // Plays a whole action clip once at its natural rate (or squeezed into seconds), then returns to locomotion.
     public void PlayAction(string state, float seconds = -1f)
     {
-        if (wakePlaying || heldState != null)
+        if (wakePlaying || staged || heldState != null)
             return;
         float frames = ClipFrames(state);
         StartAction(state, 0f, frames, seconds > 0f ? seconds : frames / Fps);
@@ -78,7 +114,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     // Keeps a looping action (pushing a crate, hiding in the cart) until ReleaseAction.
     public void HoldAction(string state)
     {
-        if (wakePlaying || heldState == state || !Has(state))
+        if (wakePlaying || staged || heldState == state || !Has(state))
             return;
         heldState = state;
         inAction = true;
@@ -150,6 +186,8 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         animator.SetFloat(RunMulId, Mathf.Max(minimumPlaybackRate, vx / (runClipSpeed * modelScale)));
         animator.SetBool(GroundedId, busy || player == null || player.IsGrounded);
 
+        if (staged)
+            return;
         if (UpdateWakeUp())
             return;
         UpdateActions(busy);
@@ -275,6 +313,12 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (motion == null)
             return;
 
+        if (staged)
+        {
+            UpdateStaged();
+            return;
+        }
+
         bool showLegacy = useLegacyWakeUp && motion.WakingUp;
         foreach (Renderer part in legacyRenderers)
             if (part != null)
@@ -317,6 +361,49 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             rod.position = grip - rod.TransformVector(new Vector3(-0.27f, 0f, 0f));
     }
 
+    private void UpdateStaged()
+    {
+        Quaternion facing = Quaternion.Euler(0f, stagedYaw, 0f);
+        transform.SetPositionAndRotation(stagedAnchor, facing);
+        // Level scripts may hide the player (the cart hide); the jump itself stays visible.
+        foreach (Renderer part in modelRenderers)
+            if (part != null)
+            {
+                part.enabled = true;
+                part.forceRenderingOff = false;
+            }
+        foreach (Renderer part in legacyRenderers)
+            if (part != null)
+                part.forceRenderingOff = true;
+
+        Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+        if (stagedCarry && hips != null && body != null)
+        {
+            if (float.IsNaN(stagedCarryOffset))
+                stagedCarryOffset = body.position.x - hips.position.x;
+            var p = new Vector3(hips.position.x + stagedCarryOffset, body.position.y, body.position.z);
+            body.position = p;
+            body.linearVelocity = Vector3.zero;
+            body.transform.position = p;
+            transform.SetPositionAndRotation(stagedAnchor, facing);
+        }
+
+        if (Time.time < stagedEnds)
+            return;
+
+        staged = false;
+        inAction = false;
+        transform.localPosition = baseLocalPosition;
+        transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        if (stagedCarry && player != null)
+            player.SetDoorwayWalk(false);
+        animator.SetFloat(ActionMulId, 1f);
+        animator.CrossFadeInFixedTime("Idle", 0.2f);
+        System.Action done = stagedDone;
+        stagedDone = null;
+        done?.Invoke();
+    }
+
     // The WakeUp clip assumes a 0.45 m bed right behind the standing point. Slide the lying part of
     // the clip onto the real mattress, then hand back to the standing point while the hero sits up.
     private void PlaceOnBunk()
@@ -345,7 +432,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (motion == null)
             return;
 
-        float weight = motion.WakingUp ? 0f : motion.HandTargetWeight;
+        float weight = motion.WakingUp || staged ? 0f : motion.HandTargetWeight;
         animator.SetIKPositionWeight(AvatarIKGoal.RightHand, weight);
         if (weight > 0f)
             animator.SetIKPosition(AvatarIKGoal.RightHand, motion.HandTarget);

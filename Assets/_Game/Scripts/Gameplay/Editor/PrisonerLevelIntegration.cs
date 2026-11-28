@@ -21,7 +21,11 @@ public static class PrisonerLevelIntegration
     };
 
     // Native: Blender scale 1:1, hung from the top of the placeholder.
-    enum Fit { Largest, Height, Width, Native }
+    enum Fit { Largest, Height, Width, Native, Character }
+
+    // Character: same scale as the prisoner model (PrisonerAnimatorBridge.modelScale), so a staged
+    // Blender clip (LiftGate, JumpIntoBasket) meets the prop where it did in Blender.
+    const float CharacterScale = 1.15f;
 
     [MenuItem("Tools/Prisoner/Integrate Into Route Levels")]
     public static void IntegrateAll()
@@ -97,7 +101,8 @@ public static class PrisonerLevelIntegration
                 {
                     var data = new SerializedObject(freezer);
                     if (data.FindProperty("laundryDoor").objectReferenceValue is Transform shutter)
-                        yield return Swap(shutter, "LiftGate", Fit.Width);
+                        // The Blender gate plays its own lift and drop; the hidden shutter keeps the collision.
+                        yield return Swap(shutter, "LiftGate", Fit.Character, "LiftGate", detach: true, restPose: 1f);
                     if (data.FindProperty("leverHandle").objectReferenceValue is Transform handle)
                         yield return Swap(handle.parent != null ? handle.parent : handle, "OverheadLever", Fit.Height, "OverheadLever");
                     if (data.FindProperty("shortCrate").objectReferenceValue is BoxCollider crate)
@@ -119,7 +124,7 @@ public static class PrisonerLevelIntegration
             {
                 var hiding = Object.FindFirstObjectByType<CartHidingController>();
                 if (hiding != null)
-                    yield return Swap(hiding.transform, "LaundryCart", Fit.Height, "LaundryCart");
+                    yield return Swap(hiding.transform, "LaundryCart", Fit.Character, "LaundryCart");
                 break;
             }
         }
@@ -136,13 +141,14 @@ public static class PrisonerLevelIntegration
 
     // Puts the Blender model under the placeholder, fitted to its bounds, and hides the placeholder meshes.
     // propKey != null: the model gets a PropClip that scene hooks can play.
-    static string Swap(Transform placeholder, string prop, Fit fit, string propKey = null)
+    static string Swap(Transform placeholder, string prop, Fit fit, string propKey = null, bool detach = false, float restPose = 0f)
     {
         Transform old = placeholder.Find(Prefix + prop);
         if (old == null && placeholder.parent != null)
+            // A sibling built for this placeholder: constrained to it, or detached (no constraint).
             old = placeholder.parent.Cast<Transform>().FirstOrDefault(t => t.name == Prefix + prop &&
-                t.GetComponent<UnityEngine.Animations.ParentConstraint>() is var c && c != null &&
-                c.sourceCount > 0 && c.GetSource(0).sourceTransform == placeholder);
+                (!(t.GetComponent<UnityEngine.Animations.ParentConstraint>() is var c && c != null) ||
+                 (c.sourceCount > 0 && c.GetSource(0).sourceTransform == placeholder)));
         bool rerun = old != null;
         if (rerun)
             Object.DestroyImmediate(old.gameObject);
@@ -152,7 +158,7 @@ public static class PrisonerLevelIntegration
         placeholder.gameObject.SetActive(true);
         try
         {
-            return SwapActive(placeholder, prop, fit, propKey, rerun);
+            return SwapActive(placeholder, prop, fit, propKey, rerun, detach, restPose);
         }
         finally
         {
@@ -160,7 +166,7 @@ public static class PrisonerLevelIntegration
         }
     }
 
-    static string SwapActive(Transform placeholder, string prop, Fit fit, string propKey, bool rerun)
+    static string SwapActive(Transform placeholder, string prop, Fit fit, string propKey, bool rerun, bool detach, float restPose)
     {
         Renderer[] originals = placeholder.GetComponentsInChildren<Renderer>(true)
             .Where(r => !r.name.StartsWith(Prefix) && r.GetComponentsInParent<Transform>(true).All(t => !t.name.StartsWith(Prefix)))
@@ -179,7 +185,7 @@ public static class PrisonerLevelIntegration
         Vector3 lossy = placeholder.lossyScale;
         float min = Mathf.Min(Mathf.Abs(lossy.x), Mathf.Min(Mathf.Abs(lossy.y), Mathf.Abs(lossy.z)));
         float max = Mathf.Max(Mathf.Abs(lossy.x), Mathf.Max(Mathf.Abs(lossy.y), Mathf.Abs(lossy.z)));
-        bool uniform = min > 0.0001f && max / min < 1.05f;
+        bool uniform = !detach && min > 0.0001f && max / min < 1.05f;
         var holder = new GameObject(Prefix + prop).transform;
         if (uniform)
         {
@@ -192,7 +198,8 @@ public static class PrisonerLevelIntegration
             holder.SetPositionAndRotation(placeholder.position, Quaternion.identity);
             Vector3 parentScale = placeholder.parent != null ? placeholder.parent.lossyScale : Vector3.one;
             holder.localScale = new Vector3(1f / NonZero(parentScale.x), 1f / NonZero(parentScale.y), 1f / NonZero(parentScale.z));
-            followers.Add((holder, placeholder));
+            if (!detach)
+                followers.Add((holder, placeholder));
         }
         var model = (GameObject)PrefabUtility.InstantiatePrefab(asset, holder);
         model.name = prop + " Model";
@@ -215,6 +222,7 @@ public static class PrisonerLevelIntegration
             var data = new SerializedObject(player);
             data.FindProperty("key").stringValue = propKey;
             data.FindProperty("clip").objectReferenceValue = clip;
+            data.FindProperty("restPose").floatValue = restPose;
             data.ApplyModifiedPropertiesWithoutUndo();
         }
 
@@ -231,6 +239,7 @@ public static class PrisonerLevelIntegration
             case Fit.Height: scale = target.size.y / Mathf.Max(0.001f, ownBounds.size.y); break;
             case Fit.Width: scale = target.size.x / Mathf.Max(0.001f, ownBounds.size.x); break;
             case Fit.Native: scale = 1f; break;
+            case Fit.Character: scale = CharacterScale; break;
             default: scale = MaxAxis(target.size) / Mathf.Max(0.001f, MaxAxis(ownBounds.size)); break;
         }
         model.transform.localScale = Vector3.one * scale;
@@ -241,7 +250,7 @@ public static class PrisonerLevelIntegration
 
         foreach (Renderer r in originals)
             r.enabled = false;
-        string mode = uniform ? "child" : "constrained";
+        string mode = uniform ? "child" : detach ? "detached" : "constrained";
         foreach (var (follower, source) in followers)
             Follow(follower, source);
         followers.Clear();
