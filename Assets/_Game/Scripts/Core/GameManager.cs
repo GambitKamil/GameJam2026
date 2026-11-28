@@ -191,8 +191,18 @@ public sealed class GameManager : MonoBehaviour
 
     public void ReturnToMenu()
     {
-        if (State == GameState.Menu || State == GameState.Transitioning ||
-            sceneChangeRequested || !CanLoadScene(MainScene))
+        if (State == GameState.Menu || State == GameState.Transitioning || sceneChangeRequested)
+        {
+            return;
+        }
+
+        if (State == GameState.Intro && SceneManager.GetActiveScene().name == MainScene)
+        {
+            SetState(GameState.Menu);
+            return;
+        }
+
+        if (!CanLoadScene(MainScene))
         {
             return;
         }

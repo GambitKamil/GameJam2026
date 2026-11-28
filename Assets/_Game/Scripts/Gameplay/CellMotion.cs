@@ -25,8 +25,9 @@ public sealed partial class CellMotion : MonoBehaviour
     private float crouchBlend;
     private float previousSpeed;
     private float lean;
-    private AudioSource footsteps;
-    private AudioClip boot;
+    private PrisonSfx footsteps;
+    private AudioClip[] stepClips;
+    private int nextStep;
     private Transform shoulder;
     private Transform torso;
     private LegPose frontLeg;
@@ -52,7 +53,8 @@ public sealed partial class CellMotion : MonoBehaviour
     {
         player = GetComponent<SideViewPlayer>();
         library = GetComponent<CellAnimationLibrary>();
-        footsteps = GetComponent<AudioSource>();
+        footsteps = PrisonSfx.Bind(GetComponent<AudioSource>());
+        stepClips = PrisonSfx.LoadSteps(guard: false);
         rest = figure.localPosition;
         shoulder = Pivot("Throw Shoulder", sleeve.position + Vector3.up * 0.11f, sleeve, hand);
         InitializeArmPose();
@@ -63,7 +65,6 @@ public sealed partial class CellMotion : MonoBehaviour
         Vector3 hips = (frontLeg.Hip + backLeg.Hip) * 0.5f;
         torso = Pivot("Torso at Hips", figure.TransformPoint(hips), figure.Find("Jacket"),
             figure.Find("Jacket Seam"), shoulder, neck);
-        boot = MakeFootstep();
     }
 
     private Transform Pivot(string label, Vector3 position, params Transform[] parts)
@@ -239,27 +240,8 @@ public sealed partial class CellMotion : MonoBehaviour
             heldBread.transform.position = hand.position + new Vector3(facing * 0.045f, 0f, -0.05f);
     }
 
-    private static AudioClip MakeFootstep()
-    {
-        const int sampleRate = 22050;
-        var samples = new float[2400];
-        var noise = new System.Random(41);
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = (float)i / sampleRate;
-            float grit = (float)noise.NextDouble() * 2f - 1f;
-            samples[i] = Mathf.Min(t * 650f, 1f) * Mathf.Exp(-37f * t)
-                * (Mathf.Sin(t * 2f * Mathf.PI * 76f) * 0.56f + grit * 0.23f);
-        }
-
-        var clip = AudioClip.Create("Cell Boot on Stone", samples.Length, 1, sampleRate, false);
-        clip.SetData(samples, 0);
-        return clip;
-    }
-
     private void OnDestroy()
     {
-        Destroy(boot);
         DestroyArmPose();
         Release();
     }

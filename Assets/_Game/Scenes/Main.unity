@@ -280,6 +280,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RouteOverlay
   showTemporaryInterface: 1
+  menuBackgroundClip: {fileID: 32900000, guid: 8ed11c94da4db4c36860876ffa62107a, type: 3}
+  menuBackgroundPoster: {fileID: 2800000, guid: 84f2ecb70bbe3467baeffe7d04790b56, type: 3}
 --- !u!1 &1907796323
 GameObject:
   m_ObjectHideFlags: 0

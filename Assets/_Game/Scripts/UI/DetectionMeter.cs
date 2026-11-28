@@ -13,7 +13,7 @@ using UnityEngine.SceneManagement;
 [DisallowMultipleComponent]
 public sealed class DetectionMeter : MonoBehaviour
 {
-    private const float ShowThreshold = 0.02f;
+    internal const float ShowThreshold = 0.02f;
     private const float TwoPi = Mathf.PI * 2f;
     private const float PopPeakShape = 0.6f;
     // Rows per arc point: outer fringe, outer edge, inner edge, inner fringe.

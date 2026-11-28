@@ -29,10 +29,15 @@ public sealed class CellEscape : MonoBehaviour
     private bool moving;
     private Camera levelCamera;
     private Vector3 mouseHome;
-    private AudioClip clang;
-    private AudioClip step;
-    private AudioClip scrape;
-    private AudioClip latch;
+    private PrisonSfx effects;
+    private AudioClip keyDrop;
+    private AudioClip keyRattle;
+    private AudioClip keyScrape;
+    private AudioClip grateUnlock;
+    private AudioClip doorOpen;
+    private AudioClip mouseChew;
+    private AudioClip[] guardSteps;
+    private int nextGuardStep;
     private Transform gateLock;
     private SideViewCamera followCamera;
     private BreadSupply bread;
@@ -67,15 +72,20 @@ public sealed class CellEscape : MonoBehaviour
         motion.SetGateBlocker(gate.GetComponent<BoxCollider>());
         mouseMotion = new CellMouseMotion(mouse, mouseStrideLength, mouseStepHeight, mouseTurnTime, mouseTailResponse);
         nextWander = Time.time + Random.Range(0.45f, 1.2f);
-        clang = MakeSound("Key clang", 0.38f, 840f, 1417f);
-        step = MakeSound("Guard boot", 0.18f, 62f, 109f);
-        latch = MakeSound("Gate latch", 0.12f, 510f, 985f);
-        scrape = MakeScrape();
+        effects = PrisonSfx.Bind(sound);
+        keyDrop = PrisonSfx.Load("KeyDrop");
+        keyRattle = PrisonSfx.Load("KeyRattle");
+        keyScrape = PrisonSfx.Load("KeyScrape");
+        grateUnlock = PrisonSfx.Load("GrateUnlock");
+        doorOpen = PrisonSfx.Load("SteelDoorOpen");
+        mouseChew = PrisonSfx.Load("MouseChew");
+        guardSteps = PrisonSfx.LoadSteps(guard: true);
     }
 
     private void Start()
     {
         bread = FindFirstObjectByType<BreadSupply>();
+        PrisonAmbience.Play(transform, ventilationLevel: 0.26f, tensionLevel: 0.16f);
     }
 
     public bool HitsKey(Vector3 from, Vector3 to)
@@ -132,6 +142,9 @@ public sealed class CellEscape : MonoBehaviour
             Vector3 stop = new Vector3(
                 Mathf.Max(nearGrate, food.x + Mathf.Sign(mouse.position.x - food.x) * 0.17f), 0f, food.z);
             yield return RunMouse(stop, RunDuration(stop));
+            if (reachable)
+                effects.Play(mouseChew, 0.40f);
+
             float feedingTime = reachable ? mouseChewSeconds : 0.22f;
             for (float elapsed = 0f; elapsed < feedingTime; elapsed += Time.deltaTime)
             {
@@ -180,7 +193,7 @@ public sealed class CellEscape : MonoBehaviour
             if (!playedImpact)
             {
                 playedImpact = true;
-                sound.PlayOneShot(clang, 0.55f);
+                effects.Play(keyDrop, 0.70f);
                 StartCoroutine(GuardApproaches());
             }
 
@@ -244,7 +257,7 @@ public sealed class CellEscape : MonoBehaviour
         StartCoroutine(Flee());
         for (int i = 0; i < 7; i++)
         {
-            sound.PlayOneShot(step, Mathf.Lerp(0.15f, 0.60f, i / 6f));
+            effects.PlayNext(guardSteps, ref nextGuardStep, Mathf.Lerp(0.14f, 0.64f, i / 6f));
             yield return new WaitForSeconds(0.39f);
         }
     }
@@ -446,7 +459,7 @@ public sealed class CellEscape : MonoBehaviour
         }
 
         motion.SetHandTarget(GateContact(), 1f);
-        sound.PlayOneShot(latch, 0.62f);
+        effects.Play(grateUnlock, 0.62f);
         yield return new WaitForSeconds(0.18f);
         yield return Open(gate, 100f, Stage.GateOpen);
         motion.EndAction();
@@ -469,12 +482,12 @@ public sealed class CellEscape : MonoBehaviour
         yield return TurnRodToward(stowed, direction);
         yield return SlideHook(stowed, keyOnFloor + Vector3.up * 0.17f, direction, 0.40f);
         yield return SlideHook(keyOnFloor + Vector3.up * 0.17f, keyOnFloor, direction, 0.19f);
-        sound.PlayOneShot(latch, 0.32f);
+        effects.Play(keyRattle, 0.32f);
         yield return new WaitForSeconds(0.25f);
         Vector3 retrieved = new Vector3(gate.position.x - 0.65f, keyOnFloor.y, 0.20f);
         Quaternion keyRest = key.rotation;
         const float dragDuration = 0.76f;
-        sound.PlayOneShot(scrape, 0.62f);
+        effects.Play(keyScrape, 0.44f);
         for (float elapsed = 0f; elapsed < dragDuration; elapsed += Time.deltaTime)
         {
             float t = Mathf.SmoothStep(0f, 1f, elapsed / dragDuration);
@@ -599,6 +612,8 @@ public sealed class CellEscape : MonoBehaviour
         }
 
         motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Push, duration);
+        if (door == exit)
+            effects.Play(doorOpen, 0.60f);
         for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
         {
             float t = elapsed / duration;
@@ -678,49 +693,8 @@ public sealed class CellEscape : MonoBehaviour
             GUI.Box(new Rect((Screen.width - 380) * 0.5f, Screen.height - 70, 380, 30), prompt);
     }
 
-    private static AudioClip MakeSound(string title, float duration, float low, float high)
-    {
-        const int rate = 22050;
-        var samples = new float[Mathf.RoundToInt(duration * rate)];
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = (float)i / rate;
-            float envelope = Mathf.Min(t * 800f, 1f) * Mathf.Exp(-8f * t / duration);
-            samples[i] = envelope * (Mathf.Sin(t * low * 2f * Mathf.PI) + 0.45f * Mathf.Sin(t * high * 2f * Mathf.PI)) * 0.55f;
-        }
-
-        AudioClip clip = AudioClip.Create(title, samples.Length, 1, rate, false);
-        clip.SetData(samples, 0);
-        return clip;
-    }
-
-    private static AudioClip MakeScrape()
-    {
-        const int rate = 22050;
-        var samples = new float[Mathf.RoundToInt(rate * 0.76f)];
-        var grit = new System.Random(236);
-        float resonance = 0f;
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = (float)i / rate;
-            float noise = (float)grit.NextDouble() * 2f - 1f;
-            resonance = Mathf.Lerp(resonance, noise, 0.22f);
-            float envelope = Mathf.Min(t / 0.035f, 1f) * Mathf.Clamp01((0.76f - t) / 0.12f);
-            float stutter = 0.62f + Mathf.Sin(t * 107f) * 0.28f;
-            samples[i] = envelope * stutter * (resonance * 0.65f + noise * 0.11f + Mathf.Sin(t * 2780f) * 0.065f);
-        }
-
-        var clip = AudioClip.Create("Iron key scraping stone", samples.Length, 1, rate, false);
-        clip.SetData(samples, 0);
-        return clip;
-    }
-
     private void OnDestroy()
     {
         mouseMotion?.Release();
-        Destroy(clang);
-        Destroy(step);
-        Destroy(scrape);
-        Destroy(latch);
     }
 }

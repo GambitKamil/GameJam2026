@@ -15,6 +15,9 @@ public sealed class ServiceCart : MonoBehaviour
     private Vector3 home;
     private float lastX;
     private float rattle;
+    private PrisonSfx wheelsSound;
+    private AudioClip rollingClip;
+    private bool rolling;
 
     public float Speed { get; private set; }
     public float X => transform.position.x;
@@ -28,6 +31,8 @@ public sealed class ServiceCart : MonoBehaviour
         box = GetComponent<BoxCollider>();
         home = transform.position;
         lastX = home.x;
+        wheelsSound = PrisonSfx.Create(transform, "Cart wheels", 16f);
+        rollingClip = PrisonSfx.Load("CartRoll");
     }
 
     public void IgnorePlayer(Collider playerCollider)
@@ -56,11 +61,15 @@ public sealed class ServiceCart : MonoBehaviour
         MoveTo(x);
         lastX = transform.position.x;
         Speed = 0f;
+        StopRolling();
     }
 
     private void LateUpdate()
     {
-        float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+        float dt = Time.deltaTime;
+        if (dt <= 0f)
+            return;
+
         float dx = transform.position.x - lastX;
         lastX = transform.position.x;
         Speed = Mathf.Lerp(Speed, Mathf.Abs(dx) / dt, 1f - Mathf.Exp(-dt * 12f));
@@ -71,9 +80,39 @@ public sealed class ServiceCart : MonoBehaviour
                 if (wheel != null) wheel.Rotate(0f, 0f, degrees, Space.World);
         }
 
+        UpdateRollingSound();
         // A loose cart shivers a little while it rolls.
         rattle = Speed > 0.2f ? rattle + dt * Speed * 9f : 0f;
         transform.localRotation = Quaternion.Euler(0f, transform.localEulerAngles.y,
             Speed > 0.2f ? Mathf.Sin(rattle) * 0.6f : 0f);
+    }
+
+    private void UpdateRollingSound()
+    {
+        if (Speed <= 0.08f)
+        {
+            if (rolling)
+                StopRolling();
+            return;
+        }
+
+        float level = Mathf.Lerp(0.03f, 0.76f, Mathf.InverseLerp(0.08f, 2.2f, Speed));
+        wheelsSound.SetPitch(Mathf.Lerp(0.85f, 1.08f, Mathf.Clamp01(Speed / 2.2f)));
+        if (rolling)
+            wheelsSound.SetLevel(level);
+        else
+        {
+            wheelsSound.PlayLoop(rollingClip, level);
+            rolling = true;
+        }
+    }
+
+    private void OnDisable() => StopRolling();
+
+    private void StopRolling()
+    {
+        if (wheelsSound != null)
+            wheelsSound.Stop();
+        rolling = false;
     }
 }

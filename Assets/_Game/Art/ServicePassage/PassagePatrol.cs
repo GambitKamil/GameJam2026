@@ -21,6 +21,7 @@ public sealed class PassagePatrol : MonoBehaviour
     private const float AimSmooth = 0.22f;
     private const float HallPitch = 7.97f;  // atan(0.14): the beam drops slightly down the hall.
     private const float WalkEase = 0.4f;
+    private const float StridePhasePerMeter = 5.5f;
     private readonly Color32[] visibility = new Color32[Samples * Samples];
     private Texture2D shadowMap;
     private float nextSample;
@@ -40,6 +41,9 @@ public sealed class PassagePatrol : MonoBehaviour
     private float yawSpeed;
     private float pitchSpeed;
     private Quaternion beam;
+    private PrisonSfx footstepSound;
+    private AudioClip[] bootSteps;
+    private int nextStep;
 
     public bool Searching { get; private set; }
     public bool Paused { get; private set; }
@@ -49,6 +53,8 @@ public sealed class PassagePatrol : MonoBehaviour
     private void Awake()
     {
         lane = transform.position;
+        footstepSound = PrisonSfx.Create(transform, "Guard footsteps", 18f);
+        bootSteps = PrisonSfx.LoadSteps(guard: true);
         shadowMap = new Texture2D(Samples, Samples, TextureFormat.RGBA32, false, true);
         shadowMap.wrapMode = TextureWrapMode.Clamp;
         // Start with an open beam, so a guard that never samples still shows the whole cone.
@@ -64,6 +70,7 @@ public sealed class PassagePatrol : MonoBehaviour
 
     public void RestartAt(float x)
     {
+        footstepSound.Stop();
         float span = rightEnd - leftEnd;
         distance = Mathf.Clamp(rightEnd - x, 0f, span);
         direction = facing = distance < span ? -1f : 1f;
@@ -114,14 +121,19 @@ public sealed class PassagePatrol : MonoBehaviour
     private void Walk(float dt)
     {
         pace = Mathf.MoveTowards(pace, 1f, dt / WalkEase);
-        distance += speed * Mathf.SmoothStep(0f, 1f, pace) * dt;
+        float before = distance;
+        distance = Mathf.Min(nextTurn, distance + speed * Mathf.SmoothStep(0f, 1f, pace) * dt);
+        if (Stride(before) != Stride(distance))
+            footstepSound.PlayNext(bootSteps, ref nextStep, 0.64f);
+
         if (distance < nextTurn) return;
         // Hold at the end of the lane and look back before turning.
-        distance = nextTurn;
         pace = 0f;
         clock = 0f;
         Paused = true;
     }
+
+    private static int Stride(float meters) => Mathf.FloorToInt(meters * StridePhasePerMeter / (2f * Mathf.PI));
 
     private void EndPause()
     {
@@ -193,7 +205,7 @@ public sealed class PassagePatrol : MonoBehaviour
         float span = rightEnd - leftEnd;
         transform.position = new Vector3(rightEnd - Mathf.PingPong(distance, span), lane.y, lane.z);
         transform.rotation = Quaternion.Euler(0f, facing < 0f ? 180f : 0f, 0f);
-        float step = Mathf.Sin(distance * 5.5f) * gait;
+        float step = Mathf.Sin(distance * StridePhasePerMeter) * gait;
         body.localPosition = Vector3.up * (0.022f * Mathf.Abs(step));
         nearLeg.localRotation = Quaternion.Euler(0, 0, step * 23f);
         farLeg.localRotation = Quaternion.Euler(0, 0, -step * 23f);

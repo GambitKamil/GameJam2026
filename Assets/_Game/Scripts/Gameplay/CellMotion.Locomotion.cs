@@ -204,7 +204,7 @@ public sealed partial class CellMotion
         foot.SetContact(target, hit, figure.rotation);
         nextFoot = OtherFoot(foot);
         swingingFoot = null;
-        footsteps.PlayOneShot(boot, Mathf.Lerp(0.42f, 0.17f, crouchBlend));
+        footsteps.PlayNext(stepClips, ref nextStep, Mathf.Lerp(0.57f, 0.23f, crouchBlend));
     }
 
     private Vector3 RodLanding(Vector3 goal, float bootRadius)

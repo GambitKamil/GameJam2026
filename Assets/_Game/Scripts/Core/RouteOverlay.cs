@@ -1,6 +1,8 @@
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using UnityEngine.Video;
 
 [RequireComponent(typeof(GameManager))]
 public sealed class RouteOverlay : MonoBehaviour
@@ -8,13 +10,17 @@ public sealed class RouteOverlay : MonoBehaviour
     [SerializeField]
     private bool showTemporaryInterface = true;
 
-    private static readonly Color PanelColor = new Color32(19, 24, 32, 255);
+    [SerializeField] private VideoClip menuBackgroundClip;
+    [SerializeField] private Texture2D menuBackgroundPoster;
+
     private static readonly Color AccentColor = new Color32(47, 91, 123, 255);
 
     private GameManager game;
     private Canvas canvas;
     private Font previewFont;
+    private RectTransform menuBackdrop;
     private RectTransform menu;
+    private MenuMedia menuMedia;
     private RectTransform intro;
     private RectTransform finish;
     private UnityEngine.UI.Text progress;
@@ -71,15 +77,19 @@ public sealed class RouteOverlay : MonoBehaviour
     {
         // This small preview is replaced by the design team's TMP interface.
         previewFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        menu = CreateFill("Menu", root, PanelColor).rectTransform;
-        CreateLabel(menu, "Game Jam 2026", 54, 105, 660, 76);
-        CreateButton(menu, "Start Game", 0, game.StartGame);
+        menuBackdrop = CreateFill("Menu Backdrop", root, Color.black).rectTransform;
+        BuildMenuBackdrop();
 
-        intro = CreateFill("Intro", root, PanelColor).rectTransform;
+        menu = CreateFill("Menu", root, Color.clear).rectTransform;
+        CreateLabel(menu, "Game Jam 2026", 54, 105, 660, 76);
+        menuMedia.BindButton(CreateButton(menu, "Start Game", 0), game.StartGame);
+
+        intro = CreateFill("Intro", root, Color.clear).rectTransform;
         CreateLabel(intro, "Intro", 54, 105, 660, 76);
         introStatus = CreateLabel(intro, "", 24, 38, 680, 48);
-        skip = CreateButton(intro, "Skip Intro", -38, game.SkipIntro);
-        CreateButton(intro, "Back to Menu", -112, game.ReturnToMenu);
+        skip = CreateButton(intro, "Skip Intro", -38);
+        menuMedia.BindButton(skip, game.SkipIntro);
+        menuMedia.BindButton(CreateButton(intro, "Back to Menu", -112), game.ReturnToMenu);
 
         finish = CreateFill("Finish", root, Color.black).rectTransform;
         CreateLabel(finish, "To be continued", 54, 132, 760, 80);
@@ -95,8 +105,49 @@ public sealed class RouteOverlay : MonoBehaviour
         CreateButton(finish, "Back to Menu", -12, game.ReturnToMenu);
     }
 
+    private void BuildMenuBackdrop()
+    {
+        var clip = menuBackgroundClip;
+        float aspect = clip != null && clip.height > 0 ? (float)clip.width / clip.height : 16f / 9f;
+        var poster = CreateBackdropLayer("Corridor Poster", aspect);
+        poster.texture = menuBackgroundPoster;
+        poster.enabled = poster.texture != null;
+
+        var picture = CreateBackdropLayer("Corridor Video", aspect);
+        picture.enabled = false;
+        var player = picture.gameObject.AddComponent<VideoPlayer>();
+        player.playOnAwake = false;
+        player.waitForFirstFrame = true;
+        player.renderMode = VideoRenderMode.APIOnly;
+        player.clip = clip;
+        menuMedia = MenuMedia.Attach(transform, player, picture);
+
+        CreateFill("Backdrop Shade", menuBackdrop, new Color(0f, 0f, 0f, 0.18f));
+    }
+
+    private RawImage CreateBackdropLayer(string name, float aspect)
+    {
+        var rect = CreateRect(name, menuBackdrop, 0f, 0f, 0f);
+        var picture = rect.gameObject.AddComponent<RawImage>();
+        picture.raycastTarget = false;
+        var fitter = rect.gameObject.AddComponent<AspectRatioFitter>();
+        fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        fitter.aspectRatio = aspect;
+        return picture;
+    }
+
     private void UpdatePanels(GameState state)
     {
+        if (state == GameState.Menu || state == GameState.Intro)
+        {
+            menuBackdrop.gameObject.SetActive(true);
+            menuMedia.Show();
+        }
+        else
+        {
+            menuMedia.Hide();
+            menuBackdrop.gameObject.SetActive(false);
+        }
         menu.gameObject.SetActive(state == GameState.Menu);
         intro.gameObject.SetActive(state == GameState.Intro);
         finish.gameObject.SetActive(state == GameState.Finished);
@@ -129,14 +180,15 @@ public sealed class RouteOverlay : MonoBehaviour
         fade.raycastTarget = opacity > 0f;
     }
 
-    private UnityEngine.UI.Button CreateButton(RectTransform parent, string title, float y, UnityAction onClick)
+    private UnityEngine.UI.Button CreateButton(RectTransform parent, string title, float y, UnityAction onClick = null)
     {
         var target = CreateRect(title, parent, y, 232, 54);
         var image = target.gameObject.AddComponent<UnityEngine.UI.Image>();
         image.color = AccentColor;
         var button = target.gameObject.AddComponent<UnityEngine.UI.Button>();
         button.targetGraphic = image;
-        button.onClick.AddListener(onClick);
+        if (onClick != null)
+            button.onClick.AddListener(onClick);
         CreateLabel(target, title, 24, 0, 232, 54);
         return button;
     }

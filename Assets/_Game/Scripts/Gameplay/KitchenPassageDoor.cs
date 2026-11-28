@@ -12,11 +12,17 @@ public sealed class KitchenPassageDoor : MonoBehaviour
 
     private Quaternion closed;
     private float blackout;
+    private PrisonSfx doorSound;
+    private AudioClip opening;
+    private AudioClip closing;
 
     private void Awake()
     {
         useGUILayout = false;
         closed = leaf.localRotation;
+        doorSound = latch != null ? PrisonSfx.Bind(latch) : PrisonSfx.Create(transform, "Steel door sound");
+        opening = PrisonSfx.Load("SteelDoorOpen");
+        closing = PrisonSfx.Load("SteelDoorClose");
     }
 
     internal IEnumerator Leave(SideViewPlayer player)
@@ -34,7 +40,7 @@ public sealed class KitchenPassageDoor : MonoBehaviour
             yield return null;
         }
         motion.SetHandTarget(handle.position, 1f);
-        PlayLatch();
+        doorSound.Play(opening, 0.57f);
         motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Push, .68f);
         for (float elapsed = 0f; elapsed < .68f; elapsed += Time.deltaTime)
         {
@@ -82,7 +88,7 @@ public sealed class KitchenPassageDoor : MonoBehaviour
             yield return null;
         }
         SetOpen(0f);
-        PlayLatch();
+        doorSound.Play(closing, 0.55f);
         blackout = 0f;
         actor.SetPositionAndRotation(end, Quaternion.identity);
         Physics.SyncTransforms();
@@ -113,13 +119,6 @@ public sealed class KitchenPassageDoor : MonoBehaviour
     private void SetOpen(float amount)
     {
         leaf.localRotation = closed * Quaternion.Euler(0f, inwardAngle * amount, 0f);
-    }
-
-    private void PlayLatch()
-    {
-        var audio = AudioManager.Instance;
-        if (latch != null && (audio == null || !audio.IsMuted))
-            latch.PlayOneShot(latch.clip, audio != null ? audio.SfxVolume : 1f);
     }
 
     private void OnGUI()

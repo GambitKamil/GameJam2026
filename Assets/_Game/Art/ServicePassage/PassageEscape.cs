@@ -44,6 +44,10 @@ public sealed class PassageEscape : MonoBehaviour
     private GUIStyle caption;
     private GUIStyle warning;
     private float holdOffset;
+    private PrisonAmbience ambience;
+    private PrisonSfx riserSound;
+    private AudioClip detectionRiser;
+    private bool riserTriggered;
     private readonly GUIContent content = new GUIContent();
 
     private float Grip => cart.HalfLength + 0.34f;
@@ -57,6 +61,13 @@ public sealed class PassageEscape : MonoBehaviour
         start = checkpoint = body.position;
         checkpointCart = cart.X;
         cart.IgnorePlayer(player.GetComponent<Collider>());
+    }
+
+    private void Start()
+    {
+        ambience = PrisonAmbience.Play(transform, ventilationLevel: 0.42f, tensionLevel: 0.28f);
+        riserSound = PrisonSfx.Create(transform, "Detection riser");
+        detectionRiser = PrisonSfx.Load("DetectionRiser");
     }
 
     private void Update()
@@ -100,6 +111,7 @@ public sealed class PassageEscape : MonoBehaviour
         if (body.position.x >= exit.position.x)
         {
             exposure = 0f;
+            ResetRiser();
             if (meter != null) meter.Level = 0f;
             if (vignette != null) vignette.Level = 0f;
             Release();
@@ -170,8 +182,29 @@ public sealed class PassageEscape : MonoBehaviour
 
         if (meter != null) meter.Level = exposure;
         if (vignette != null) vignette.Level = exposure;
-        if (exposure >= 1f) Fail("Spotted");
+        UpdateRiser();
+        if (exposure >= 1f) Fail("Spotted", caught: true);
         else if (body.position.y < -0.15f) Fail("Watch your footing");
+    }
+
+    private void UpdateRiser()
+    {
+        if (exposure <= 0f)
+            ResetRiser();
+        else if (!riserTriggered && exposure > DetectionMeter.ShowThreshold)
+        {
+            riserTriggered = true;
+            riserSound.Play(detectionRiser, 0.80f);
+        }
+    }
+
+    private void ResetRiser()
+    {
+        if (!riserTriggered)
+            return;
+
+        riserSound.Stop();
+        riserTriggered = false;
     }
 
     private void FixedUpdate()
@@ -228,13 +261,16 @@ public sealed class PassageEscape : MonoBehaviour
         motion.EndAction();
     }
 
-    private void Fail(string reason)
+    private void Fail(string reason, bool caught = false)
     {
         Release();
         Freeze(true);
         lostTime = 1.1f;
         if (meter != null) meter.Spotted();
-        if (AudioManager.Instance != null) AudioManager.Instance.Play(AudioIds.Detected);
+        if (caught)
+            ambience.DuckTension(true);
+        else
+            ResetRiser();
         Note(reason + "   /   Back to checkpoint", lostTime);
     }
 
@@ -243,6 +279,8 @@ public sealed class PassageEscape : MonoBehaviour
         escaped = false;
         lostTime = exposure = noteTime = 0f;
         heardCooldown = 0.5f;
+        ResetRiser();
+        ambience.DuckTension(false);
         if (meter != null) meter.Level = 0f;
         if (vignette != null) vignette.Level = 0f;
         if (view != null) view.position += Vector3.right * (checkpoint.x - body.position.x);
