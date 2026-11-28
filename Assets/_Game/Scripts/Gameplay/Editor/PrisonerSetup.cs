@@ -33,7 +33,7 @@ public static class PrisonerSetup
     // so the hands land on the prop placed by those offsets.
     static readonly HashSet<string> OriginalRootClips = new HashSet<string>
         { "WakeUp", "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water", "ClimbLadder_Loop",
-          "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp" };
+          "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp", "Water_ClimbOut", "PullLever_TwoHands" };
 
     [MenuItem("Tools/Prisoner/Setup")]
     public static void Setup()
@@ -467,7 +467,8 @@ public static class PrisonerSetup
             AnimatorState action = State(machine, ActionStates[i], new Vector3(800f, i * 70f), "ActionMul");
             // The clip lies on its left side; mirrored, the head rests on the bunk's pillow end.
             action.mirror = ActionStates[i] == "WakeUp";
-            action.iKOnFeet = false;
+            // The climb-out and the lever throw end with the feet planted on a deck: Foot IK pins them there.
+            action.iKOnFeet = ActionStates[i] == "Water_ClimbOut" || ActionStates[i] == "PullLever_TwoHands";
         }
 
         EditorUtility.SetDirty(controller);
@@ -477,7 +478,7 @@ public static class PrisonerSetup
         "LiftGate", "PullFloorLever", "PullLeverOverhead", "ClimbUp", "JumpIntoBasket", "HideInBasket_Idle",
         "PushCrate", "ColdReaction", "PickUpKey", "PickUpRod", "ThrowBread",
         "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water", "ClimbLadder_Loop",
-        "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp" };
+        "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp", "Water_ClimbOut", "PullLever_TwoHands" };
 
     [MenuItem("Tools/Prisoner/Rebuild Animator Controller")]
     public static void RebuildController()

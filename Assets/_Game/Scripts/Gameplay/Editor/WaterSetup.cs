@@ -40,12 +40,24 @@ public static class WaterSetup
             valve.clipAnimations = clips;
             valve.SaveAndReimport();
         }
-        var ladder = (ModelImporter)AssetImporter.GetAtPath(Props + "Ladder/Ladder.fbx");
-        if (ladder != null)
+        foreach (string still in new[] { "Ladder", "PoolEdge" })
         {
-            ladder.animationType = ModelImporterAnimationType.None;
-            ladder.importAnimation = false;
-            ladder.SaveAndReimport();
+            var model = (ModelImporter)AssetImporter.GetAtPath(Props + still + "/" + still + ".fbx");
+            if (model == null) continue;
+            model.animationType = ModelImporterAnimationType.None;
+            model.importAnimation = false;
+            model.SaveAndReimport();
+        }
+        // The two-hand lever keeps its "Throw" take as a legacy clip; LeverStationSync scrubs it with the prisoner.
+        var lever = (ModelImporter)AssetImporter.GetAtPath(Props + "WaterLever/WaterLever.fbx");
+        if (lever != null)
+        {
+            lever.animationType = ModelImporterAnimationType.Legacy;
+            lever.importAnimation = true;
+            var clips = lever.defaultClipAnimations;
+            foreach (var c in clips) { c.name = "Throw"; c.wrapMode = WrapMode.ClampForever; }
+            lever.clipAnimations = clips;
+            lever.SaveAndReimport();
         }
         AssetDatabase.SaveAssets();
         Debug.Log("Water assets ready.");
@@ -132,14 +144,66 @@ public static class WaterSetup
         var drop = new GameObject("Splash test dropper").AddComponent<WaterDropTest>();
         drop.transform.position = new Vector3(0f, 4f, 0f);
 
+        BuildExitStations();
+
         EditorSceneManager.SaveScene(scene, TestScene);
         Debug.Log("Water test scene saved: " + TestScene + " (Play: a crate drops every 3 s, Space drops one now).");
     }
 
-    static void Prisoner(string state, Vector3 position, Quaternion rotation, float rise)
+    // The pool edge and the two-hand lever at the right end of the pool. The clips move the body away from the
+    // rig root exactly as authored in Blender (Root = Original), so the props sit at the Blender offsets:
+    // deck edge 0.42 m ahead of the treading prisoner and 1.60 m above his root (35 cm above the water);
+    // lever pivot 0.72 m ahead of the standing prisoner.
+    public const string ExitStationsName = "Exit stations";
+    static readonly Vector3 ClimbRoot = new Vector3(4.58f, -1.25f, 0.4f);
+    const float EdgeAhead = 0.42f, DeckUp = 1.60f, LeverAhead = 0.72f;
+
+    [MenuItem("Tools/Water/Add Exit Stations To Water Test")]
+    public static void AddExitStationsToTestScene()
+    {
+        CreateAssets();
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            return;
+        var scene = EditorSceneManager.OpenScene(TestScene, OpenSceneMode.Single);
+        BuildExitStations();
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Exit stations (pool edge climb-out, two-hand lever) added to " + TestScene);
+    }
+
+    static void BuildExitStations()
+    {
+        var old = GameObject.Find(ExitStationsName);
+        if (old != null) Object.DestroyImmediate(old);
+        var root = new GameObject(ExitStationsName).transform;
+        var facing = Quaternion.Euler(0f, 90f, 0f);          // the prisoner faces +X, along the pool
+        var propTurn = Quaternion.Euler(0f, 180f, 0f);       // these props were exported from the +X station set
+
+        var climber = Prisoner("Water_ClimbOut", ClimbRoot, facing, 0f);
+        Vector3 deck = ClimbRoot + new Vector3(EdgeAhead, DeckUp, 0f);
+        var edge = Place("PoolEdge", deck, propTurn);
+
+        Vector3 leverRoot = deck + new Vector3(1.20f, 0f, 0f);
+        var thrower = Prisoner("PullLever_TwoHands", leverRoot, facing, 0f);
+        var lever = Place("WaterLever", leverRoot + new Vector3(LeverAhead, 0f, 0f), propTurn);
+        foreach (var go in new[] { climber, edge, thrower, lever })
+            if (go != null) go.transform.SetParent(root, true);
+        if (thrower == null || lever == null) return;
+
+        var anim = lever.GetComponentInChildren<Animation>();
+        anim.playAutomatically = false;
+        var sync = thrower.AddComponent<LeverStationSync>();
+        var data = new SerializedObject(sync);
+        data.FindProperty("lever").objectReferenceValue = anim;
+        foreach (var r in lever.GetComponentsInChildren<Renderer>())
+            if (r.name == "Water lever signal lamp")
+                data.FindProperty("lamp").objectReferenceValue = r;
+        data.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static GameObject Prisoner(string state, Vector3 position, Quaternion rotation, float rise)
     {
         var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Art/Characters/Prisoner/Prisoner_Final.fbx");
-        if (model == null) return;
+        if (model == null) return null;
         var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
         go.name = "Prisoner " + state;
         go.transform.SetPositionAndRotation(position, rotation);
@@ -152,6 +216,7 @@ public static class WaterSetup
         data.FindProperty("riseSpeed").floatValue = rise;
         data.ApplyModifiedPropertiesWithoutUndo();
         go.AddComponent<UnderwaterBubbles>();
+        return go;
     }
 
     // The prop goes under a holder named "<Prop> holder"; the FBX root keeps the importer's Blender Z-up rotation.
