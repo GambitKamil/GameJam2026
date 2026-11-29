@@ -88,7 +88,6 @@ public sealed class PauseMenu : MonoBehaviour
         }
     }
 
-#if UNITY_EDITOR
     // Same look as the main menu: a raised title, text-only buttons that grow on hover, warm sliders.
     private void ApplyMenuStyle()
     {
@@ -140,6 +139,7 @@ public sealed class PauseMenu : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
     private void Update()
     {
         if (game != null || !Input.GetKeyDown(KeyCode.Escape))
