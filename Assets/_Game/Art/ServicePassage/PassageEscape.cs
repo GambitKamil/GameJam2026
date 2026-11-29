@@ -18,10 +18,11 @@ public sealed class PassageEscape : MonoBehaviour
     [SerializeField] private float pushSpeed = 2.2f;
     [SerializeField] private float noisySpeed = 1.75f;
     [SerializeField] private float hearing = 10f;
-    [SerializeField] private float exposureRise = 1.05f;
     [SerializeField] private float exposureFall = 1.6f;
     [SerializeField] private float suspicious = 0.38f;
     [SerializeField] private float closeRange = 2.4f;
+
+    private const float DetectionSeconds = 3f;
 
     private CellMotion motion;
     private PrisonerAnimatorBridge prisoner;
@@ -173,14 +174,14 @@ public sealed class PassageEscape : MonoBehaviour
     {
         bool crouched = player.Crouching;
         Vector3 target = player.transform.position + new Vector3(0f, crouched ? -0.06f : 0.44f, 0.20f);
-        bool lit = guard.LightsPoint(target);
-        // Standing right in front of him is never safe, even outside the beam.
+        // A nearby standing player can also be seen outside the narrow beam.
         float toPlayer = player.transform.position.x - guard.transform.position.x;
-        if (!crouched && Mathf.Abs(toPlayer) < closeRange && toPlayer * guard.Forward.x > 0f) lit = true;
-        exposure = Mathf.MoveTowards(exposure, lit ? 1f : 0f, dt * (lit ? exposureRise : exposureFall));
+        bool directlyAhead = !crouched && Mathf.Abs(toPlayer) < closeRange && toPlayer * guard.Forward.x > 0f;
+        bool visible = guard.CanSeePlayer(target, body, directlyAhead);
+        exposure = Mathf.MoveTowards(exposure, visible ? 1f : 0f, visible ? dt / DetectionSeconds : dt * exposureFall);
 
         // He looks harder at a shape that keeps showing in the beam.
-        if (lit && exposure >= suspicious && heardCooldown <= 0f)
+        if (visible && exposure >= suspicious && heardCooldown <= 0f)
         {
             guard.Investigate(target);
             heardCooldown = 1.2f;

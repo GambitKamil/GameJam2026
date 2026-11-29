@@ -273,12 +273,16 @@ public sealed class PassagePatrol : MonoBehaviour
         shadowMap.Apply(false);
     }
 
-    public bool LightsPoint(Vector3 point)
+    internal bool CanSeePlayer(Vector3 point, Rigidbody playerBody, bool directlyAhead)
     {
-        Vector3 ray = point - torch.transform.position;
-        return ray.magnitude <= torch.range
-            && Vector3.Dot(torch.transform.forward, ray.normalized) >= Mathf.Cos(torch.spotAngle * 0.5f * Mathf.Deg2Rad)
-            && !Physics.Linecast(torch.transform.position, point, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        Vector3 origin = torch.transform.position;
+        Vector3 ray = point - origin;
+        if (!directlyAhead && (ray.sqrMagnitude > torch.range * torch.range
+            || Vector3.Dot(torch.transform.forward, ray.normalized) < Mathf.Cos(torch.spotAngle * 0.5f * Mathf.Deg2Rad)))
+            return false;
+
+        return !Physics.Linecast(origin, point, out RaycastHit hit, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+            || hit.rigidbody == playerBody;
     }
 
     private void OnDestroy()
