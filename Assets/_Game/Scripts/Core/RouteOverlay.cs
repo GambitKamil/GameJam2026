@@ -84,7 +84,7 @@ public sealed partial class RouteOverlay : MonoBehaviour
         BuildMenuBackdrop();
 
         menu = CreateFill("Menu", root, Color.clear).rectTransform;
-        Emboss(CreateLabel(menu, "Escape of Kandıra", 66, 112, 900, 96), 5);
+        MenuStyle.Emboss(CreateLabel(menu, "Escape", 72, 112, 900, 96), 5);
         start = CreateButton(menu, "Start Game", 0);
         menuMedia.BindButton(start, game.StartGame);
 
@@ -201,29 +201,9 @@ public sealed partial class RouteOverlay : MonoBehaviour
         if (onClick != null)
             button.onClick.AddListener(onClick);
         var label = CreateLabel(target, title, 30, 0, 300, 58);
-        Emboss(label, 3);
+        MenuStyle.Emboss(label, 3);
         MenuTextButton.Attach(target.gameObject, label);
         return button;
-    }
-
-    // Raised lettering for the menu: a stack of dark offsets gives the text depth, a thin outline keeps it crisp.
-    private static void Emboss(UnityEngine.UI.Text label, int depth)
-    {
-        label.fontStyle = FontStyle.Bold;
-        label.color = new Color(0.90f, 0.87f, 0.80f);
-        for (int i = 1; i <= depth; i++)
-        {
-            var layer = label.gameObject.AddComponent<Shadow>();
-            float k = i / (float)depth;
-            layer.effectColor = new Color(0.05f * (1f - k), 0.045f * (1f - k), 0.04f * (1f - k), 0.95f);
-            layer.effectDistance = new Vector2(i * 0.9f, -i * 1.2f);
-        }
-        var outline = label.gameObject.AddComponent<Outline>();
-        outline.effectColor = new Color(0f, 0f, 0f, 0.55f);
-        outline.effectDistance = new Vector2(1f, -1f);
-        var glow = label.gameObject.AddComponent<Shadow>();
-        glow.effectColor = new Color(0f, 0f, 0f, 0.45f);
-        glow.effectDistance = new Vector2(0f, -(depth * 1.2f + 4f));
     }
 
     private UnityEngine.UI.Text CreateLabel(RectTransform parent, string value, int size,

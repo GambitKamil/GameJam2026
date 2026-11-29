@@ -77,6 +77,7 @@ public sealed class PauseMenu : MonoBehaviour
         media.BindButton(openSettings, ShowSettings);
         media.BindButton(finish, Finish);
         media.BindButton(back, ShowActions);
+        ApplyMenuStyle();
         music.onValueChanged.AddListener(value => audioSettings?.SetMusicVolume(value));
         effects.onValueChanged.AddListener(value => audioSettings?.SetSfxVolume(value));
 
@@ -88,6 +89,57 @@ public sealed class PauseMenu : MonoBehaviour
     }
 
 #if UNITY_EDITOR
+    // Same look as the main menu: a raised title, text-only buttons that grow on hover, warm sliders.
+    private void ApplyMenuStyle()
+    {
+        foreach (Button button in new[] { resume, openSettings, finish, back })
+        {
+            if (button == null) continue;
+            var label = button.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (label == null) continue;
+            MenuStyle.Emboss(label, 34f);
+            MenuStyle.TextOnly(button, label);
+        }
+        if (actions != null && actions.transform.Find("Paused Title") == null)
+        {
+            var title = new GameObject("Paused Title", typeof(RectTransform), typeof(LayoutElement));
+            title.transform.SetParent(actions.transform, false);
+            title.transform.SetAsFirstSibling();
+            title.GetComponent<LayoutElement>().preferredHeight = 120f;
+            var text = title.AddComponent<TMPro.TextMeshProUGUI>();
+            var sample = resume != null ? resume.GetComponentInChildren<TMPro.TMP_Text>(true) : null;
+            if (sample != null) text.font = sample.font;
+            text.text = "Paused";
+            text.alignment = TMPro.TextAlignmentOptions.Center;
+            text.raycastTarget = false;
+            MenuStyle.Emboss(text, 64f);
+        }
+        if (settings != null)
+            foreach (TMPro.TMP_Text heading in settings.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                if (heading.GetComponentInParent<Button>() == null && heading.GetComponentInParent<Slider>() == null)
+                    MenuStyle.Emboss(heading, 44f);
+        foreach (Slider slider in new[] { music, effects })
+        {
+            if (slider == null) continue;
+            // No blue selection block: the row grows a little and warms up like the buttons.
+            slider.transition = Selectable.Transition.None;
+            var row = slider.GetComponent<Image>();
+            if (row != null) row.color = Color.clear;
+            foreach (Image image in slider.GetComponentsInChildren<Image>(true))
+            {
+                if (image.name == "Surface") image.color = Color.clear;
+                else if (image.name == "Level") image.color = new Color(0.86f, 0.74f, 0.52f);
+                else if (image.name == "Track") image.color = new Color(0.12f, 0.12f, 0.12f, 0.85f);
+            }
+            var label = slider.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (label != null)
+            {
+                MenuStyle.Emboss(label, label.fontSize);
+                MenuTextButton.Attach(slider.gameObject, label, 1.06f);
+            }
+        }
+    }
+
     private void Update()
     {
         if (game != null || !Input.GetKeyDown(KeyCode.Escape))

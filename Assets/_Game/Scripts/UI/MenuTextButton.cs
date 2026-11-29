@@ -5,19 +5,20 @@ using UnityEngine.UI;
 // A menu entry that is only text: it grows and warms up while the pointer is over it or it is selected.
 public sealed class MenuTextButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler, IDeselectHandler
 {
-    [SerializeField] private Text label;
+    [SerializeField] private Graphic label;
     [SerializeField] private float hoverScale = 1.18f;
-    [SerializeField] private Color idle = new Color(0.86f, 0.84f, 0.78f);
+    [SerializeField] private Color idle = new Color(0.90f, 0.87f, 0.80f);
     [SerializeField] private Color hot = new Color(1f, 0.86f, 0.58f);
 
     private bool pointer;
     private bool selected;
     private float amount;
 
-    public static MenuTextButton Attach(GameObject target, Text label)
+    public static MenuTextButton Attach(GameObject target, Graphic label, float scale = 1.18f)
     {
         var button = target.AddComponent<MenuTextButton>();
         button.label = label;
+        button.hoverScale = scale;
         label.color = button.idle;
         return button;
     }
