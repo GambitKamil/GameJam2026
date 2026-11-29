@@ -53788,6 +53788,7 @@ MonoBehaviour:
   groundSnapDistance: 0.065
   runMultiplier: 1
   jumpSpeed: 0
+  turnThroughCamera: 1
 --- !u!4 &1451659036
 Transform:
   m_ObjectHideFlags: 0
@@ -54931,7 +54932,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 9e6dc805dc754ee4fbbfd83171e8992d, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CellLampFlicker
   secondaryGlow: {fileID: 0}
   minimumInterval: 2.8
@@ -74996,6 +74997,9 @@ MonoBehaviour:
   lookAheadTurnTime: 0.22
   followHeight: 0
   heightSmoothTime: 0.45
+  keepFrameInside: 1
+  frameLimits: {x: -8.4, y: 8.4}
+  frameDepths: {x: 2.1, y: -2.2}
   framingSubject: {fileID: 394742157}
   depthFollow: 0
 --- !u!81 &2003310717

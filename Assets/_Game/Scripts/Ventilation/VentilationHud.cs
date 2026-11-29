@@ -18,11 +18,19 @@ public sealed class VentilationHud : MonoBehaviour
         if (centre != null) centre.gameObject.SetActive(false);
     }
 
+    private string hintText = string.Empty;
+
+    // The hint is drawn by KeyHints in the game's shared style; the old label plate stays hidden.
     public void SetHint(string text)
     {
-        if (hint == null || hint.text == text) return;
-        hint.text = text;
-        hint.transform.parent.gameObject.SetActive(!string.IsNullOrEmpty(text));
+        hintText = text ?? string.Empty;
+        if (hint != null) hint.transform.parent.gameObject.SetActive(false);
+    }
+
+    private void OnGUI()
+    {
+        if (hintText.Length > 0 && Time.timeScale > 0f)
+            KeyHints.Draw(hintText);
     }
 
     public void SetFade(float alpha)

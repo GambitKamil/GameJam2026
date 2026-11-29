@@ -16,6 +16,13 @@ public sealed class SideViewCamera : MonoBehaviour
     [SerializeField] private bool followHeight;
     [SerializeField, Min(0.01f)] private float heightSmoothTime = 0.45f;
 
+    [Tooltip("Keep the whole frame inside the level box, whatever the window shape: no void past the end walls.")]
+    [SerializeField] private bool keepFrameInside;
+    [Tooltip("World X of the level's left and right ends.")]
+    [SerializeField] private Vector2 frameLimits = new Vector2(-8.4f, 8.4f);
+    [Tooltip("World Z of the back wall and of the front edge of the floor: the frame is checked on both.")]
+    [SerializeField] private Vector2 frameDepths = new Vector2(2.1f, -2.2f);
+
     [SerializeField] private Transform framingSubject;
     [SerializeField, Range(0f, 1f)] private float depthFollow;
 
@@ -104,8 +111,54 @@ public sealed class SideViewCamera : MonoBehaviour
         if (depthFollow > 0f)
             position.z = Mathf.SmoothDamp(position.z, baseDepth + target.position.z * depthFollow,
                 ref depthVelocity, smoothTime);
+        if (keepFrameInside && view != null)
+            position.x = KeepFrameInside(position);
         appliedShake = Shake;
         transform.position = position + appliedShake;
+    }
+
+    // Where the four frame corners meet the back wall and the front of the floor; shift the camera (and,
+    // for an orthographic frame wider than the level, shrink it) so none of them falls past the end walls.
+    private float KeepFrameInside(Vector3 position)
+    {
+        Vector3 saved = transform.position;
+        transform.position = position;
+        float lo = float.PositiveInfinity, hi = float.NegativeInfinity;
+        for (int corner = 0; corner < 4; corner++)
+        {
+            Ray ray = view.ViewportPointToRay(new Vector3(corner & 1, corner >> 1, 0f));
+            if (Mathf.Abs(ray.direction.z) < 1e-4f)
+                continue;
+            for (int plane = 0; plane < 2; plane++)
+            {
+                float z = plane == 0 ? frameDepths.x : frameDepths.y;
+                float t = (z - ray.origin.z) / ray.direction.z;
+                if (t <= 0f)
+                    continue;
+                float x = ray.origin.x + ray.direction.x * t;
+                lo = Mathf.Min(lo, x);
+                hi = Mathf.Max(hi, x);
+            }
+        }
+        transform.position = saved;
+        if (lo > hi)
+            return position.x;
+
+        float room = frameLimits.y - frameLimits.x;
+        float span = hi - lo;
+        if (span > room && view.orthographic)
+        {
+            view.orthographicSize *= room / span * 0.995f;
+            float middle = (lo + hi) * 0.5f;
+            return position.x + (frameLimits.x + frameLimits.y) * 0.5f - middle;
+        }
+        if (span >= room)
+            return position.x + (frameLimits.x + frameLimits.y) * 0.5f - (lo + hi) * 0.5f;
+        if (lo < frameLimits.x)
+            return position.x + frameLimits.x - lo;
+        if (hi > frameLimits.y)
+            return position.x + frameLimits.y - hi;
+        return position.x;
     }
 
     private float FramingX(float x, out float size)

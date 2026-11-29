@@ -1035,15 +1035,7 @@ public sealed class CorridorCollapse : MonoBehaviour
         if (!SideViewPlayer.CanReadInput) return;
         string message = Prompt(out bool alarm);
         if (message == null) return;
-        GUIStyle style = alarm || (Time.time < noteUntil && message == note && note != "Checkpoint") ? warning : caption;
-        style.fontSize = Mathf.RoundToInt(16f * scale);
-        content.text = message;
-        float width = style.CalcSize(content).x + 36f * scale;
-        var rect = new Rect((Screen.width - width) * 0.5f, Screen.height * 0.88f, width, 34f * scale);
-        Color previous = GUI.color;
-        GUI.color = new Color(0.02f, 0.025f, 0.03f, 0.82f);
-        GUI.DrawTexture(rect, Texture2D.whiteTexture);
-        GUI.color = previous;
-        GUI.Label(rect, message, style);
+        bool warn = alarm || (Time.time < noteUntil && message == note && note != "Checkpoint");
+        KeyHints.Draw(message, warn ? KeyHints.Tone.Warning : KeyHints.Tone.Normal);
     }
 }

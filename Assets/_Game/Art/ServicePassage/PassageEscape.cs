@@ -42,14 +42,11 @@ public sealed class PassageEscape : MonoBehaviour
     private string note;
     private bool sawStart;
     private bool everHeld;
-    private GUIStyle caption;
-    private GUIStyle warning;
     private float holdOffset;
     private PrisonAmbience ambience;
     private PrisonSfx riserSound;
     private AudioClip detectionRiser;
     private bool riserTriggered;
-    private readonly GUIContent content = new GUIContent();
 
     private float Grip => cart.HalfLength + 0.34f;
 
@@ -358,28 +355,7 @@ public sealed class PassageEscape : MonoBehaviour
     private void OnGUI()
     {
         if (!SideViewPlayer.CanReadInput) return;
-        if (caption == null)
-        {
-            caption = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
-            caption.normal.textColor = new Color(0.93f, 0.91f, 0.82f);
-            warning = new GUIStyle(caption);
-            warning.normal.textColor = new Color(1f, 0.75f, 0.42f);
-        }
-        float scale = Mathf.Clamp(Screen.height / 780f, 0.72f, 1.7f);
-        caption.fontSize = warning.fontSize = Mathf.RoundToInt(16f * scale);
         string message = Prompt();
-        if (message != null) Label(message, 0.88f, lostTime > 0f ? warning : caption, scale);
-    }
-
-    private void Label(string text, float y, GUIStyle style, float scale)
-    {
-        content.text = text;
-        float width = style.CalcSize(content).x + 36f * scale;
-        var rect = new Rect((Screen.width - width) * 0.5f, Screen.height * y, width, 34f * scale);
-        Color previous = GUI.color;
-        GUI.color = new Color(0.02f, 0.025f, 0.03f, 0.82f);
-        GUI.DrawTexture(rect, Texture2D.whiteTexture);
-        GUI.color = previous;
-        GUI.Label(rect, text, style);
+        if (message != null) KeyHints.Draw(message, lostTime > 0f ? KeyHints.Tone.Warning : KeyHints.Tone.Normal);
     }
 }

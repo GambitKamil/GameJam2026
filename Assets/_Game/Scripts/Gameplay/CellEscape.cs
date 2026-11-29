@@ -1071,7 +1071,7 @@ public sealed class CellEscape : MonoBehaviour
             prompt = "Locked. The keys hang beyond the bars.";
 
         if (prompt != null)
-            GUI.Box(new Rect((Screen.width - 380) * 0.5f, Screen.height - 70, 380, 30), prompt);
+            KeyHints.Draw(prompt);
     }
 
     private void OnDestroy()

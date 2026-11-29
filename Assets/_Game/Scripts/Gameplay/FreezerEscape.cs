@@ -719,6 +719,14 @@ public sealed partial class FreezerEscape : MonoBehaviour
         feedbackUntil = Time.time + duration;
     }
 
+    private string currentHint;
+
+    private void OnGUI()
+    {
+        if (!string.IsNullOrEmpty(currentHint) && SideViewPlayer.CanReadInput)
+            KeyHints.Draw(currentHint);
+    }
+
     private string Hint()
     {
         if (phase == Phase.Frozen)
@@ -738,7 +746,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
         if (climb != null || leverPull != null)
             return string.Empty;
         if (heldCrate != null)
-            return CratesAtShelf() ? "E  Let go, then SPACE  Climb" : "A / D  Move crates toward the shelves";
+            return CratesAtShelf() ? "E  Let go first     SPACE  Climb" : "A / D  Move crates toward the shelves";
         if (CanPullLever())
             return "E  Pull emergency lever";
         if (NearBrokenRelease())
@@ -770,10 +778,9 @@ public sealed partial class FreezerEscape : MonoBehaviour
             clockLabel.text = clock;
         clockLabel.color = seconds <= 10 ? new Color(0.94f, 0.69f, 0.47f) : new Color(0.73f, 0.84f, 0.91f);
         clockLabel.transform.parent.gameObject.SetActive(clock.Length != 0);
-        string hint = Hint();
-        if (hintLabel.text != hint)
-            hintLabel.text = hint;
-        hintLabel.transform.parent.gameObject.SetActive(hint.Length != 0);
+        // Hints are drawn by KeyHints (OnGUI) in the game's shared style; the old label stays hidden.
+        currentHint = Hint();
+        hintLabel.transform.parent.gameObject.SetActive(false);
 
         var audio = AudioManager.Instance;
         float volume = audio == null ? 1f : audio.SfxVolume;
