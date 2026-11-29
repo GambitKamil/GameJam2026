@@ -38,6 +38,8 @@ public sealed class VentilationPlayerActions : MonoBehaviour
     private Coroutine leverReach;
     private bool pushingBraked;
     private float brakeKnock;
+    private PrisonSfx entranceSound;
+    private AudioClip gateLift, gateLower;
 
     public bool Holding => holding;
 
@@ -47,6 +49,12 @@ public sealed class VentilationPlayerActions : MonoBehaviour
         capsule = player.GetComponent<CapsuleCollider>();
         motion = player.GetComponent<CellMotion>();
         cart.IgnoreForGround(player.GetComponentsInChildren<Collider>(true));
+        if (freezerDoor != null)
+        {
+            entranceSound = doorSound != null ? PrisonSfx.Bind(doorSound) : PrisonSfx.Create(freezerDoor, "Entry shutter sound");
+            gateLift = PrisonSfx.Load("GateLift");
+            gateLower = PrisonSfx.Load("GateLower");
+        }
     }
 
     private void Start()
@@ -63,7 +71,7 @@ public sealed class VentilationPlayerActions : MonoBehaviour
         player.SetDoorwayWalk(true);
         Vector3 closed = freezerDoor.position;
         Vector3 open = closed + Vector3.up * doorTravel;
-        if (doorSound != null && doorSound.clip != null) doorSound.Play();
+        entranceSound.Play(gateLift, 0.70f);
         for (float t = 0f; t < 0.9f; t += Time.deltaTime)
         {
             freezerDoor.position = Vector3.Lerp(closed, open, Mathf.SmoothStep(0f, 1f, t / 0.9f));
@@ -77,19 +85,13 @@ public sealed class VentilationPlayerActions : MonoBehaviour
         for (float t = 0f; t < duration; t += Time.deltaTime)
         {
             Vector3 p = Vector3.Lerp(start, end, t / duration);
-            body.position = p;
-            player.transform.position = p;
+            player.PlaceInDoorway(p, player.transform.rotation, stepping: true);
             yield return null;
         }
-        body.position = end;
-        player.transform.position = end;
+        player.PlaceInDoorway(end, player.transform.rotation);
 
         // The heavy door drops shut behind him.
-        if (doorSound != null && doorSound.clip != null)
-        {
-            doorSound.pitch = 0.7f;
-            doorSound.Play();
-        }
+        entranceSound.Play(gateLower, 0.78f);
         for (float t = 0f; t < 0.35f; t += Time.deltaTime)
         {
             float k = t / 0.35f;
@@ -222,6 +224,7 @@ public sealed class VentilationPlayerActions : MonoBehaviour
         float side = Mathf.Sign(gripOffset);
         gripOffset = side * Mathf.Max(Mathf.Abs(gripOffset), cart.HalfLength + 0.32f);
         player.JumpAllowed = false;
+        player.AllowDirectionTurn = false;
         SetCartContact(false);
         if (motion != null) motion.Face(-side);
     }
@@ -233,6 +236,7 @@ public sealed class VentilationPlayerActions : MonoBehaviour
         pushingBraked = false;
         cart.Held = false;
         player.JumpAllowed = true;
+        player.AllowDirectionTurn = true;
         SetCartContact(true);
         if (motion != null) motion.EndAction();
     }
@@ -286,7 +290,7 @@ public sealed class VentilationPlayerActions : MonoBehaviour
 
     private void Footsteps()
     {
-        if (footsteps == null || !player.IsGrounded || body.isKinematic)
+        if (motion != null || footsteps == null || !player.IsGrounded || body.isKinematic)
         {
             stepClock = 0f;
             return;

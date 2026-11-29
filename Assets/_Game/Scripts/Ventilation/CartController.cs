@@ -54,6 +54,8 @@ public sealed class CartController : MonoBehaviour
     private bool hasTarget;
     private bool teleport;
     private float brakeLampIntensity;
+    private PrisonSfx wheelSound;
+    private float wheelLevel;
 
     private void Awake()
     {
@@ -75,11 +77,11 @@ public sealed class CartController : MonoBehaviour
         Settle(transform.position.x);
         teleport = false;
         hasTarget = true;
-        if (rolling != null && rolling.clip != null)
+        if (rolling != null)
         {
-            rolling.loop = true;
-            rolling.volume = 0f;
-            rolling.Play();
+            wheelSound = PrisonSfx.Bind(rolling, baseVolume: 1f);
+            AudioClip recording = PrisonSfx.Load("CartRoll");
+            wheelSound.PlayLoop(recording != null ? recording : rolling.clip, 0f);
         }
     }
 
@@ -207,11 +209,12 @@ public sealed class CartController : MonoBehaviour
 
     private void UpdateSound(float speed, float dt)
     {
-        if (rolling != null)
+        if (wheelSound != null)
         {
             float target = Mathf.Clamp01(speed / pushSpeed) * rollingVolume;
-            rolling.volume = Mathf.MoveTowards(rolling.volume, target, dt * 3f);
-            rolling.pitch = 0.75f + Mathf.Clamp01(speed / pushSpeed) * 0.35f;
+            wheelLevel = Mathf.MoveTowards(wheelLevel, target, dt * 3f);
+            wheelSound.SetLevel(wheelLevel);
+            wheelSound.SetPitch(0.75f + Mathf.Clamp01(speed / pushSpeed) * 0.35f);
         }
 
         squeakCooldown -= dt;

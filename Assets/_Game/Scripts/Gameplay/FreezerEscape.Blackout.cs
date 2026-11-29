@@ -4,18 +4,24 @@ using UnityEngine;
 
 // Emergency lever -> power cut. The kitchen goes dark, the compressors die and the
 // laundry lock lets go. The cook grabs a flashlight and comes looking; the prisoner
-// has to lift the dead shutter and get under it before the beam reaches him.
+// has to hit the shutter button, and the shutter rises on its own, holds for a moment and drops:
+// he must get under it before it comes down (or before the beam reaches him).
 public sealed partial class FreezerEscape
 {
     // Tuning lives in code so the Kitchen scene needs no new serialized data.
     private const float BlackoutLevel = 0.06f;
-    private const float FlashlightDelay = 1f;
-    private const float CookRunSpeed = 4.2f;     // kitchen leg, off screen
-    private const float CookSearchSpeed = 3f;    // inside the cold store, beam sweeping
+    private const float FlashlightDelay = 0.85f;
+    private const float CookRunSpeed = 4.45f;    // kitchen leg, off screen
+    private const float CookSearchSpeed = 3.15f; // inside the cold store, beam sweeping
     private const float CookRushSpeed = 6f;      // after the shutter slams he runs at the noise
     private const float CatchDistance = 0.7f;
-    private const float ShutterLiftSeconds = 0.75f;
-    private const float SlamHoldSeconds = 2.6f;  // hero catches his breath while the cook hits the door
+    private const float ShutterLiftSeconds = 1.03f;
+    private const float ShutterStanceDistance = 0.60f;
+    private const float ShutterOpenFrame = 96f;
+    private const float ShutterClosedFrame = 124f;
+    private const float ShutterClipFrames = 158f;
+    private const float ShutterOpenSeconds = 1.4f;
+    private const float ButtonOffset = 1.05f;     // control post left of the shutter
     private const float SlamStandOff = 0.6f;
     // In front of the crates and shelves so the cook and his beam stay readable.
     private const float CookLaneZ = -0.7f;
@@ -38,6 +44,8 @@ public sealed partial class FreezerEscape
     private MaterialPropertyBlock darkGlow;
     private bool powerOut;
     private bool laundryOpen;
+    private float shutterOpenUntil;
+    private bool shutterDropping;
     private bool slammed;
     private float blackoutTime;
     private float cookDistance;
@@ -51,6 +59,17 @@ public sealed partial class FreezerEscape
     private Light lensGlow;
     private Light goalLamp;
     private Coroutine shutterLift;
+    private PrisonSfx shutterSound, freezerLatch;
+    private AudioClip shutterLiftClip, shutterDropClip, shutterCloseClip;
+    private PropClip laundryShutterVisual;
+    private Transform shutterBars;
+    private float shutterBarsClosed;
+    private Transform shutterButton;
+    private Renderer buttonLens;
+    private Light buttonLight;
+    private AudioSource buttonClick;
+    private bool shutterCycle;
+    private string caughtReason;
     private Color ambientLight, ambientSky, ambientEquator, ambientGround, fogColor;
     private float ambientIntensity;
     private float ambientScale = 1f;
@@ -101,6 +120,9 @@ public sealed partial class FreezerEscape
         ambientGround = RenderSettings.ambientGroundColor;
         ambientIntensity = RenderSettings.ambientIntensity;
         fogColor = RenderSettings.fogColor;
+
+        // The shutter button glows red in the dark: that is where to go.
+        SetButtonLit(false);
 
         goalLamp = new GameObject("Released lock lamp").AddComponent<Light>();
         goalLamp.type = LightType.Point;
@@ -155,6 +177,12 @@ public sealed partial class FreezerEscape
 
     private void ApplyAmbient(float scale)
     {
+        // With the zone mood active, it owns the ambient colours; the power cut only scales them.
+        if (ZoneAtmosphere.Instance != null)
+        {
+            ZoneAtmosphere.Instance.Scale = scale;
+            return;
+        }
         RenderSettings.ambientLight = ambientLight * scale;
         RenderSettings.ambientSkyColor = ambientSky * scale;
         RenderSettings.ambientEquatorColor = ambientEquator * scale;
@@ -329,113 +357,196 @@ public sealed partial class FreezerEscape
         return Vector3.Lerp(ahead, chest, drawn);
     }
 
+    // E in the blackout: only the control button works; the shutter itself is too heavy to lift by hand.
     private void TryLiftLaundryShutter()
     {
-        if (laundryOpen || shutterLift != null || !NearLaundryShutter())
+        if (laundryOpen || shutterLift != null || shutterCycle || shutterDropping || !NearShutterButton())
             return;
-        shutterLift = StartCoroutine(LiftLaundryShutter());
+        shutterLift = StartCoroutine(PressShutterButton());
     }
 
-    private bool NearLaundryShutter() => player.IsGrounded && Feet < 0.2f &&
-        Mathf.Abs(body.position.x - (laundryDoor.position.x - 0.45f)) < 0.85f;
+    private bool NearShutterButton() => shutterButton != null && player.IsGrounded && Feet < 0.2f &&
+        Mathf.Abs(body.position.x - shutterButton.position.x) < 0.75f;
 
-    private IEnumerator LiftLaundryShutter()
+    private IEnumerator PressShutterButton()
     {
-        player.SetDoorwayWalk(true);
-        Transform actor = player.transform;
-        Vector3 start = actor.position;
-        Vector3 stance = start;
-        stance.x = laundryDoor.position.x - 0.42f;
-        float step = Mathf.Abs(stance.x - start.x) / 2.6f;
-        for (float t = 0f; t < step; t += Time.deltaTime)
+        Vector3 start = StopForAction();
+        float side = shutterButton.position.x >= start.x ? 1f : -1f;
+        motion.Face(side);
+        Vector3 press = shutterButton.position - new Vector3(0f, 0f, 0.05f);
+        motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Interact, 0.35f);
+        for (float t = 0f; t < 0.3f; t += Time.deltaTime)
         {
-            actor.position = Vector3.Lerp(start, stance, Mathf.SmoothStep(0f, 1f, t / step));
+            motion.SetHandTarget(press, Mathf.SmoothStep(0f, 1f, t / 0.3f));
             yield return null;
         }
-        actor.position = stance;
-
-        motion.Face(1f);
-        motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Interact, 0.18f);
-        float floor = Feet;
-        mechanismSound.pitch = 0.8f;
-        mechanismSound.Play();
-        float closed = closedLaundryHeight;
-        float open = closedLaundryHeight + doorTravel;
-        for (float t = 0f; t < ShutterLiftSeconds; t += Time.deltaTime)
+        motion.SetHandTarget(press, 1f);
+        SetButtonLit(true);
+        if (buttonClick != null && buttonClick.clip != null) buttonClick.PlayOneShot(buttonClick.clip, 0.7f);
+        StartCoroutine(ShutterCycle());
+        for (float t = 0f; t < 0.22f; t += Time.deltaTime)
         {
-            float lift = Mathf.SmoothStep(0f, 1f, t / ShutterLiftSeconds);
-            SetDoorHeight(laundryDoor, Mathf.Lerp(closed, open, lift));
-            motion.SetHandTarget(new Vector3(laundryDoor.position.x - 0.12f, floor + 1.0f + lift * 0.75f, body.position.z - 0.14f), 1f);
+            motion.SetHandTarget(press, 1f - t / 0.22f);
             yield return null;
         }
-        SetDoorHeight(laundryDoor, open);
-        Physics.SyncTransforms();
-        laundryOpen = true;
+        motion.SetHandTarget(press, 0f);
         motion.EndAction();
         player.SetDoorwayWalk(false);
-        mechanismSound.pitch = 1f;
         shutterLift = null;
     }
 
-    private void SlamLaundryShutter()
+    // The mechanism lifts the shutter, holds it and lets it drop (Advance() starts the drop).
+    private IEnumerator ShutterCycle()
     {
-        slammed = true;
-        StartCoroutine(Slam());
+        shutterCycle = true;
+        shutterSound.Play(shutterLiftClip, 0.82f);
+        for (float elapsed = 0f; elapsed < ShutterLiftSeconds; elapsed += Time.deltaTime)
+        {
+            float t = elapsed / ShutterLiftSeconds;
+            // Blend off the fully lowered pose into the starting height of the Blender lift.
+            float frame = t < 0.44f
+                ? Mathf.Lerp(ShutterClosedFrame, 115.15f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.23f, 0.44f, t)))
+                : Mathf.Lerp(42f, ShutterOpenFrame, Mathf.InverseLerp(0.44f, 1f, t));
+            float lift = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.30f, 1f, t));
+            PoseLaundryShutter(frame, doorTravel * lift);
+            yield return null;
+        }
+        PoseLaundryShutter(ShutterOpenFrame, doorTravel);
+        Physics.SyncTransforms();
+        laundryOpen = true;
+        shutterOpenUntil = Time.time + ShutterOpenSeconds;
+        while (laundryOpen || shutterDropping)
+            yield return null;
+        shutterCycle = false;
+        if (!slammed && phase == Phase.Blackout)
+            SetButtonLit(false);
+    }
+
+    // Control post beside the shutter: a red button that glows in the dark, green while the cycle runs.
+    private void BuildShutterButton()
+    {
+        var post = new GameObject("Shutter control post").transform;
+        post.SetParent(laundryDoor.parent, true);
+        post.position = new Vector3(laundryDoor.position.x - ButtonOffset, 0f, 0.62f);
+        var steel = new Material(Shader.Find("Standard")) { color = new Color(0.16f, 0.17f, 0.18f) };
+        steel.SetFloat("_Glossiness", 0.45f);
+        var ochre = new Material(Shader.Find("Standard")) { color = new Color(0.72f, 0.55f, 0.12f) };
+        PostPart(post, PrimitiveType.Cube, new Vector3(0f, 0.55f, 0f), new Vector3(0.1f, 1.1f, 0.1f), steel);
+        PostPart(post, PrimitiveType.Cube, new Vector3(0f, 1.18f, -0.02f), new Vector3(0.3f, 0.34f, 0.14f), steel);
+        PostPart(post, PrimitiveType.Cube, new Vector3(0f, 1.37f, -0.02f), new Vector3(0.32f, 0.04f, 0.15f), ochre);
+        var lens = new Material(Shader.Find("Standard")) { color = new Color(0.5f, 0.06f, 0.04f) };
+        lens.EnableKeyword("_EMISSION");
+        var button = PostPart(post, PrimitiveType.Cylinder, new Vector3(0f, 1.18f, -0.1f), new Vector3(0.11f, 0.025f, 0.11f), lens);
+        button.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        shutterButton = button;
+        buttonLens = button.GetComponent<Renderer>();
+        var click = new GameObject("Button click").AddComponent<AudioSource>();
+        click.transform.SetParent(post, false);
+        click.playOnAwake = false;
+        click.spatialBlend = 0f;
+        VentilationAudio.Fill(click, VentilationAudio.Cue.Click);
+        buttonClick = click;
+        SetButtonLit(false);
+    }
+
+    private static Transform PostPart(Transform parent, PrimitiveType type, Vector3 local, Vector3 scale, Material m)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        Object.Destroy(go.GetComponent<Collider>());
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = local;
+        go.transform.localScale = scale;
+        go.GetComponent<Renderer>().sharedMaterial = m;
+        return go.transform;
+    }
+
+    private void SetButtonLit(bool running)
+    {
+        if (buttonLens == null) return;
+        Color glow = running ? new Color(0.25f, 1f, 0.4f) : new Color(1f, 0.12f, 0.06f);
+        buttonLens.material.SetColor("_EmissionColor", glow * (powerOut ? 2.2f : 0.6f));
+        if (buttonLight == null && powerOut)
+        {
+            buttonLight = new GameObject("Button glow").AddComponent<Light>();
+            buttonLight.transform.SetParent(shutterButton.parent, false);
+            buttonLight.transform.position = shutterButton.position + new Vector3(0f, 0.05f, -0.35f);
+            buttonLight.type = LightType.Point;
+            buttonLight.range = 1.4f;
+            buttonLight.intensity = 0.7f;
+        }
+        if (buttonLight != null) buttonLight.color = glow;
+    }
+
+    private void SlamLaundryShutter(bool crossed)
+    {
+        laundryOpen = false;
+        slammed = crossed;
+        shutterDropping = true;
+        shutterLift = StartCoroutine(Slam());
     }
 
     private IEnumerator Slam()
     {
-        // The prisoner stops with his back to the shutter while the cook arrives on the other side.
-        player.SetDoorwayWalk(true);
-        motion.Face(-1f);
-        float from = laundryDoor.position.y;
-        const float duration = 0.16f;
-        for (float t = 0f; t < duration; t += Time.deltaTime)
+        float from = laundryDoor.position.y - closedLaundryHeight;
+        const float duration = 0.45f;
+        for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
         {
-            float fall = t / duration;
-            SetDoorHeight(laundryDoor, Mathf.Lerp(from, closedLaundryHeight, fall * fall));
+            float t = elapsed / duration;
+            PoseLaundryShutter(Mathf.Lerp(ShutterOpenFrame, ShutterClosedFrame, t),
+                Mathf.Lerp(from, 0f, t * t));
             yield return null;
         }
-        SetDoorHeight(laundryDoor, closedLaundryHeight);
+        PoseLaundryShutter(ShutterClosedFrame, 0f);
         Physics.SyncTransforms();
-        mechanismSound.pitch = 0.62f;
-        mechanismSound.PlayOneShot(mechanismSound.clip, 1f);
-        if (goalLamp != null)
+        shutterSound.Play(shutterDropClip, 0.87f);
+        // Still under it when it came down: he did not make it.
+        float under = body.position.x - laundryDoor.position.x;
+        if (!slammed && phase == Phase.Blackout && under > -(capsule.radius + 0.05f) && under < 0.65f)
+            Caught("The shutter came down on him");
+        if (slammed && goalLamp != null)
             goalLamp.intensity = 0f;
-        yield return new WaitForSeconds(0.4f);
-        mechanismSound.pitch = 1f;
-
-        float held = 0.4f;
-        while (held < SlamHoldSeconds && (held < 1f || cookDistance < cookPathLength - SlamStandOff - 0.01f))
-        {
-            held += Time.deltaTime;
-            yield return null;
-        }
-        player.SetDoorwayWalk(false);
+        shutterDropping = false;
+        shutterLift = null;
     }
 
-    private void Caught()
+    private void SetUpLaundryShutter()
     {
+        laundryShutterVisual = PropClip.Find("LiftGate");
+        if (laundryShutterVisual == null)
+            return;
+        shutterBars = laundryShutterVisual.transform.Find("Gate lift");
+        if (shutterBars == null)
+            return;
+        laundryShutterVisual.Pose(ShutterClosedFrame / ShutterClipFrames);
+        shutterBarsClosed = shutterBars.position.y;
+    }
+
+    private void PoseLaundryShutter(float frame, float fallbackTravel)
+    {
+        float travel = fallbackTravel;
+        if (shutterBars != null)
+        {
+            laundryShutterVisual.Pose(frame / ShutterClipFrames);
+            travel = Mathf.Max(0f, shutterBars.position.y - shutterBarsClosed);
+        }
+        SetDoorHeight(laundryDoor, closedLaundryHeight + travel);
+    }
+
+    private void Caught(string reason = null)
+    {
+        caughtReason = reason;
         phase = Phase.Caught;
-        if (shutterLift != null)
+        if (shutterLift != null && !shutterDropping)
         {
             StopCoroutine(shutterLift);
             shutterLift = null;
+            motion.SetHandTarget(Vector3.zero, 0f);
             player.SetDoorwayWalk(false);
-            mechanismSound.pitch = 1f;
         }
-        if (climb != null)
-            StopCoroutine(climb);
+        AbortClimb();
         motion.EndAction();
         SetPlayerActive(false);
-        if (GameManager.Instance != null)
-            StartCoroutine(ReportCaught());
-    }
-
-    private IEnumerator ReportCaught()
-    {
-        yield return new WaitForSeconds(1.3f);
-        GameManager.Instance.ReportPlayerDetected();
+        StartCoroutine(GameOverAfter(1.3f));
     }
 
     private string BlackoutHint()
@@ -445,9 +556,11 @@ public sealed partial class FreezerEscape
         if (shutterLift != null || climb != null)
             return string.Empty;
         if (laundryOpen)
-            return "Get through!";
-        if (NearLaundryShutter())
-            return "E  Lift the laundry shutter";
-        return CookHasFlashlight ? "The cook is coming   /   Run to the laundry" : "Run to the laundry";
+            return "Get under it!";
+        if (shutterDropping || shutterCycle)
+            return string.Empty;
+        if (NearShutterButton())
+            return "E  Press the shutter button";
+        return CookHasFlashlight ? "The cook is coming   /   Hit the shutter button" : "Hit the shutter button by the laundry door";
     }
 }

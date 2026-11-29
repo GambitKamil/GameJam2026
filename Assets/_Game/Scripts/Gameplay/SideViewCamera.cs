@@ -32,6 +32,17 @@ public sealed class SideViewCamera : MonoBehaviour
     private float depthVelocity;
     private float heightOffset;
     private float heightVelocity;
+    private float baseHeight;
+    private Vector3 appliedShake;
+
+    // Runtime controls used by scripted sequences (the sewer under the laundry).
+    public bool FollowHeight { get => followHeight; set => followHeight = value; }
+    public float HeightSmoothTime { get => heightSmoothTime; set => heightSmoothTime = Mathf.Max(0.01f, value); }
+    public Vector2 HorizontalLimits { get => horizontalLimits; set => horizontalLimits = value; }
+    public float HeightOffset { get => heightOffset; set => heightOffset = value; }
+    public float BaseHeight => baseHeight;
+    // Added on top of the follow position each frame (camera shake).
+    public Vector3 Shake { get; set; }
 
     private void Awake()
     {
@@ -42,6 +53,7 @@ public sealed class SideViewCamera : MonoBehaviour
         }
         view = GetComponent<Camera>();
         baseDepth = transform.position.z;
+        baseHeight = transform.position.y;
         if (view == null)
             return;
         baseOrthographicSize = view.orthographicSize;
@@ -65,6 +77,9 @@ public sealed class SideViewCamera : MonoBehaviour
         if (target == null || Time.deltaTime <= 0f)
             return;
 
+        transform.position -= appliedShake;
+        appliedShake = Vector3.zero;
+
         if (lookAhead > 0f && targetBody != null && Mathf.Abs(targetBody.linearVelocity.x) > 0.15f)
             direction = Mathf.Sign(targetBody.linearVelocity.x);
 
@@ -84,10 +99,13 @@ public sealed class SideViewCamera : MonoBehaviour
         if (followHeight)
             position.y = Mathf.SmoothDamp(position.y, target.position.y + heightOffset,
                 ref heightVelocity, heightSmoothTime);
+        else if (Mathf.Abs(position.y - baseHeight) > 0.001f)
+            position.y = Mathf.SmoothDamp(position.y, baseHeight, ref heightVelocity, heightSmoothTime);
         if (depthFollow > 0f)
             position.z = Mathf.SmoothDamp(position.z, baseDepth + target.position.z * depthFollow,
                 ref depthVelocity, smoothTime);
-        transform.position = position;
+        appliedShake = Shake;
+        transform.position = position + appliedShake;
     }
 
     private float FramingX(float x, out float size)

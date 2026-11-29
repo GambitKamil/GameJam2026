@@ -18,16 +18,11 @@ public sealed class BreadSupply : MonoBehaviour
     private const float CeilingHeight = 3.70f;
     private const float LeftWall = -7.27f;
     private const float RightWall = 7.08f;
-    // A faint chalk-white hint of the throw, not a laser: only the first part of the arc, fading out.
-    // On a throw that will reach the keys it gets a little brighter and longer, nothing more.
-    private static readonly Color NormalGuide = new Color(0.86f, 0.88f, 0.9f, 0.22f);
-    private static readonly Color KeyGuide = new Color(0.95f, 0.93f, 0.86f, 0.42f);
-    private const float GuideShare = 0.38f;
-    private const float KeyGuideShare = 0.6f;
+    private const float AimDotSize = 0.075f;
 
     private int remaining;
     private Vector3 loafScale;
-    private LineRenderer preview;
+    private Renderer preview;
     private Material previewMaterial;
     private Camera levelCamera;
     private CellMotion motion;
@@ -110,7 +105,7 @@ public sealed class BreadSupply : MonoBehaviour
         Vector3 velocity = lastAimDirection * throwSpeed;
         Vector3 origin = motion.ThrowOrigin(velocity);
         if (releaseAim)
-            Launch(origin, velocity);
+            Launch(velocity);
         else
             DrawPreview(origin, velocity);
     }
@@ -151,39 +146,45 @@ public sealed class BreadSupply : MonoBehaviour
 
     private void DrawPreview(Vector3 origin, Vector3 velocity)
     {
-        if (preview == null)
-        {
-            var guide = new GameObject("Bread Trajectory");
-            guide.transform.SetParent(transform, false);
-            preview = guide.AddComponent<LineRenderer>();
-            previewMaterial = new Material(Shader.Find("Sprites/Default"));
-            preview.sharedMaterial = previewMaterial;
-            preview.startWidth = 0.014f;
-            preview.endWidth = 0.004f;
-            preview.numCapVertices = 2;
-        }
-
         int catchFrame = Simulate(origin, velocity, guidePoints);
-        preview.enabled = true;
-        bool onKeys = catchFrame >= 0;
-        int full = onKeys ? catchFrame + 1 : guidePoints.Count;
-        int count = Mathf.Clamp(Mathf.CeilToInt(full * (onKeys ? KeyGuideShare : GuideShare)), 2, full);
-        preview.positionCount = count;
-        for (int i = 0; i < count; i++)
-            preview.SetPosition(i, guidePoints[i]);
-        Color tint = onKeys ? KeyGuide : NormalGuide;
-        var fade = new Gradient();
-        fade.SetKeys(new[] { new GradientColorKey(tint, 0f), new GradientColorKey(tint, 1f) },
-            new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(tint.a, 0.12f), new GradientAlphaKey(tint.a * 0.6f, 0.55f), new GradientAlphaKey(0f, 1f) });
-        preview.colorGradient = fade;
+        ShowAimDot(guidePoints[catchFrame >= 0 ? catchFrame : guidePoints.Count - 1]);
     }
 
-    private void Launch(Vector3 origin, Vector3 velocity)
+    internal void ShowAimDot(Vector3 position)
+    {
+        if (preview == null)
+        {
+            var guide = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            guide.name = "Throw Landing Dot";
+            guide.transform.SetParent(transform, false);
+            guide.transform.localScale = Vector3.one * AimDotSize;
+            var unusedCollider = guide.GetComponent<Collider>();
+            unusedCollider.enabled = false;
+            Destroy(unusedCollider);
+            preview = guide.GetComponent<Renderer>();
+            preview.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            preview.receiveShadows = false;
+            previewMaterial = new Material(Shader.Find("Sprites/Default"));
+            previewMaterial.color = new Color(0.94f, 0.045f, 0.036f, 1f);
+            preview.sharedMaterial = previewMaterial;
+        }
+
+        preview.transform.position = position;
+        preview.enabled = true;
+    }
+
+    internal void HideAimDot()
+    {
+        if (preview != null)
+            preview.enabled = false;
+    }
+
+    private void Launch(Vector3 velocity)
     {
         IsHoldingPiece = false;
         ThrowInProgress = true;
         EndAim();
-        StartCoroutine(motion.ThrowGesture(velocity, () => StartCoroutine(Throw(origin, velocity))));
+        StartCoroutine(motion.ThrowGesture(velocity, () => StartCoroutine(Throw(motion.ThrowOrigin(velocity), velocity))));
     }
 
     private IEnumerator Throw(Vector3 origin, Vector3 velocity)
@@ -269,8 +270,7 @@ public sealed class BreadSupply : MonoBehaviour
         lastAimDirection = Vector3.zero;
         if (motion != null)
             motion.SetAim(Vector3.zero, false);
-        if (preview != null)
-            preview.enabled = false;
+        HideAimDot();
     }
 
     private void OnDisable()

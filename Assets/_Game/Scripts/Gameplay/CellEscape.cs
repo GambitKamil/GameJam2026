@@ -29,10 +29,15 @@ public sealed class CellEscape : MonoBehaviour
     private bool moving;
     private Camera levelCamera;
     private Vector3 mouseHome;
-    private AudioClip clang;
-    private AudioClip step;
-    private AudioClip scrape;
-    private AudioClip latch;
+    private PrisonSfx effects;
+    private AudioClip keyDrop;
+    private AudioClip keyRattle;
+    private AudioClip keyScrape;
+    private AudioClip grateUnlock;
+    private AudioClip doorOpen;
+    private AudioClip mouseChew;
+    private AudioClip[] guardSteps;
+    private int nextGuardStep;
     private Transform gateLock;
     private SideViewCamera followCamera;
     private BreadSupply bread;
@@ -55,6 +60,12 @@ public sealed class CellEscape : MonoBehaviour
     private Vector3 hookTipHome;
     private float hookReach;
     private Vector3 rodGripLocal;
+    private SheetRope sheetRope;
+    private CellKeyFall keyFall;
+    private Renderer keyRing;
+    private PrisonerAnimatorBridge prisoner;
+    private BoxCollider gateBlocker;
+    private bool aimingRope;
 
     private void Awake()
     {
@@ -63,19 +74,30 @@ public sealed class CellEscape : MonoBehaviour
         gateLock = gate.Find("Lock Plate");
         mouseHome = mouse.position;
         motion = player.GetComponent<CellMotion>();
-        motion.SetWakeRod(rod);
-        motion.SetGateBlocker(gate.GetComponent<BoxCollider>());
+        prisoner = player.GetComponentInChildren<PrisonerAnimatorBridge>();
+        sheetRope = rod.GetComponent<SheetRope>();
+        motion.SetWakeRod(sheetRope == null ? rod : null);
+        foreach (Renderer part in key.GetComponentsInChildren<Renderer>())
+            if (part.enabled && part.name.StartsWith("Split steel key ring"))
+                keyRing = part;
+        gateBlocker = gate.GetComponent<BoxCollider>();
+        motion.SetGateBlocker(gateBlocker);
         mouseMotion = new CellMouseMotion(mouse, mouseStrideLength, mouseStepHeight, mouseTurnTime, mouseTailResponse);
         nextWander = Time.time + Random.Range(0.45f, 1.2f);
-        clang = MakeSound("Key clang", 0.38f, 840f, 1417f);
-        step = MakeSound("Guard boot", 0.18f, 62f, 109f);
-        latch = MakeSound("Gate latch", 0.12f, 510f, 985f);
-        scrape = MakeScrape();
+        effects = PrisonSfx.Bind(sound);
+        keyDrop = PrisonSfx.Load("KeyDrop");
+        keyRattle = PrisonSfx.Load("KeyRattle");
+        keyScrape = PrisonSfx.Load("KeyScrape");
+        grateUnlock = PrisonSfx.Load("GrateUnlock");
+        doorOpen = PrisonSfx.Load("SteelDoorOpen");
+        mouseChew = PrisonSfx.Load("MouseChew");
+        guardSteps = PrisonSfx.LoadSteps(guard: true);
     }
 
     private void Start()
     {
         bread = FindFirstObjectByType<BreadSupply>();
+        PrisonAmbience.Play(transform, ventilationLevel: 0.26f, tensionLevel: 0.16f);
     }
 
     public bool HitsKey(Vector3 from, Vector3 to)
@@ -132,6 +154,9 @@ public sealed class CellEscape : MonoBehaviour
             Vector3 stop = new Vector3(
                 Mathf.Max(nearGrate, food.x + Mathf.Sign(mouse.position.x - food.x) * 0.17f), 0f, food.z);
             yield return RunMouse(stop, RunDuration(stop));
+            if (reachable)
+                effects.Play(mouseChew, 0.40f);
+
             float feedingTime = reachable ? mouseChewSeconds : 0.22f;
             for (float elapsed = 0f; elapsed < feedingTime; elapsed += Time.deltaTime)
             {
@@ -165,22 +190,22 @@ public sealed class CellEscape : MonoBehaviour
     private IEnumerator DropKey()
     {
         key.SetParent(null, true);
-        var fallingKey = key.gameObject.AddComponent<CellKeyFall>();
-        Rigidbody keyBody = fallingKey.Begin(keyBounce, keyReleaseSpin, keyWallFace);
+        keyFall = key.gameObject.AddComponent<CellKeyFall>();
+        Rigidbody keyBody = keyFall.Begin(keyBounce, keyReleaseSpin, keyWallFace);
         var physicsTick = new WaitForFixedUpdate();
         bool playedImpact = false;
         float restingTime = 0f;
         for (float time = 0f; time < 2.5f && restingTime < 0.16f; time += Time.fixedDeltaTime)
         {
             yield return physicsTick;
-            fallingKey.ResolveFloorContact();
-            if (!fallingKey.HitFloor)
+            keyFall.ResolveFloorContact();
+            if (!keyFall.HitFloor)
                 continue;
 
             if (!playedImpact)
             {
                 playedImpact = true;
-                sound.PlayOneShot(clang, 0.55f);
+                effects.Play(keyDrop, 0.70f);
                 StartCoroutine(GuardApproaches());
             }
 
@@ -189,7 +214,7 @@ public sealed class CellEscape : MonoBehaviour
             restingTime = still ? restingTime + Time.fixedDeltaTime : 0f;
         }
 
-        yield return fallingKey.Finish();
+        yield return keyFall.Finish();
     }
 
     private float RunDuration(Vector3 destination)
@@ -244,7 +269,7 @@ public sealed class CellEscape : MonoBehaviour
         StartCoroutine(Flee());
         for (int i = 0; i < 7; i++)
         {
-            sound.PlayOneShot(step, Mathf.Lerp(0.15f, 0.60f, i / 6f));
+            effects.PlayNext(guardSteps, ref nextGuardStep, Mathf.Lerp(0.14f, 0.64f, i / 6f));
             yield return new WaitForSeconds(0.39f);
         }
     }
@@ -261,7 +286,10 @@ public sealed class CellEscape : MonoBehaviour
         if (stage == Stage.FindBread && !mouseReacting)
             Wander();
         if (!SideViewPlayer.CanReadInput)
+        {
+            EndRopeAim();
             return;
+        }
 
         if (GameManager.Instance == null && Input.GetKeyDown(KeyCode.R))
         {
@@ -276,6 +304,8 @@ public sealed class CellEscape : MonoBehaviour
             return;
         }
 
+        if (UpdateRopeAim())
+            return;
         if (Input.GetKeyDown(KeyCode.E))
             Interact();
     }
@@ -285,6 +315,7 @@ public sealed class CellEscape : MonoBehaviour
     private IEnumerator WalkThroughExit()
     {
         player.SetDoorwayWalk(true);
+        motion.EndAction();
         motion.Face(1f);
         Transform actor = player.transform;
         Vector3 from = actor.position;
@@ -293,12 +324,12 @@ public sealed class CellEscape : MonoBehaviour
         bool handedOver = false;
         for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
         {
-            actor.position = Vector3.Lerp(from, to, elapsed / duration);
+            player.PlaceInDoorway(Vector3.Lerp(from, to, elapsed / duration), actor.rotation, stepping: true);
             if (!handedOver && elapsed > 0.3f)
                 handedOver = HandOver();
             yield return null;
         }
-        actor.position = to;
+        player.PlaceInDoorway(to, actor.rotation);
         if (!handedOver)
             HandOver();
     }
@@ -350,6 +381,8 @@ public sealed class CellEscape : MonoBehaviour
     private void LateUpdate()
     {
         mouseMotion.Tick(Time.deltaTime);
+        if (sheetRope != null)
+            return;
         if (liftingRod)
             rod.position = motion.HandPosition - rod.TransformVector(rodGripLocal);
         else if (haveRod && !rodInUse)
@@ -372,7 +405,7 @@ public sealed class CellEscape : MonoBehaviour
         if (moving || motion.Busy)
             return;
 
-        if (!haveRod && stage == Stage.KeyBehindGate && Near(rod, 0.75f))
+        if (!haveRod && stage == Stage.KeyBehindGate && NearRope())
         {
             StartCoroutine(PickUpRod());
             return;
@@ -388,6 +421,11 @@ public sealed class CellEscape : MonoBehaviour
 
     private IEnumerator PickUpRod()
     {
+        if (sheetRope != null)
+        {
+            yield return PickUpSheetRope();
+            yield break;
+        }
         moving = true;
         rodInUse = true;
         Vector3 grip = rod.TransformPoint(new Vector3(-0.27f, 0f, 0f));
@@ -428,32 +466,184 @@ public sealed class CellEscape : MonoBehaviour
         moving = false;
     }
 
+    private bool NearRope() => sheetRope != null
+        ? Mathf.Abs(player.transform.position.x - sheetRope.Grip.x) < 0.72f
+        : Near(rod, 0.75f);
+
+    private IEnumerator PickUpSheetRope()
+    {
+        moving = true;
+        Vector3 grip = sheetRope.Grip;
+        Vector3 aisle = player.transform.position;
+        Quaternion aisleRotation = player.transform.rotation;
+        Vector3 atBunk = new Vector3(grip.x - 0.18f, aisle.y, grip.z - 0.36f);
+        player.SetDoorwayWalk(true);
+        motion.Face(1f);
+        yield return StepToRope(atBunk, Quaternion.Euler(0f, -90f, 0f));
+        motion.Face(1f);
+
+        const float pickupSeconds = 1.20f;
+        const float reach = 0.54f;
+        if (prisoner != null)
+            prisoner.PlayActionSegment("PickUpRod", 61f, pickupSeconds);
+        else
+            motion.PlayLibraryGesture(CellAnimationLibrary.Motion.FloorPickup, 0.69f);
+        StartCoroutine(motion.Reach(16f, 38f, reach));
+        for (float elapsed = 0f; elapsed < reach; elapsed += Time.deltaTime)
+        {
+            motion.SetHandTarget(prisoner != null ? prisoner.WristForGrip(grip) : grip,
+                Mathf.SmoothStep(0f, 1f, elapsed / reach));
+            yield return null;
+        }
+        motion.SetHandTarget(prisoner != null ? prisoner.WristForGrip(grip) : grip, 1f);
+        yield return null;
+        sheetRope.Grab();
+        for (float elapsed = 0f; elapsed < pickupSeconds - reach; elapsed += Time.deltaTime)
+        {
+            motion.SetHandTarget(prisoner != null ? prisoner.WristForGrip(grip) : grip,
+                1f - Mathf.SmoothStep(0f, 1f, elapsed / 0.24f));
+            yield return null;
+        }
+        haveRod = true;
+        motion.SetCarryingRod(true);
+        prisoner?.FinishActionSegment();
+        motion.EndAction();
+        yield return StepToRope(aisle, aisleRotation);
+        player.SetDoorwayWalk(false);
+        moving = false;
+    }
+
+    private IEnumerator StepToRope(Vector3 destination, Quaternion facing)
+    {
+        Vector3 from = player.transform.position;
+        Quaternion rotation = player.transform.rotation;
+        float duration = Mathf.Clamp(Vector3.Distance(from, destination) / 1.35f, 0.25f, 0.55f);
+        for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / duration);
+            player.PlaceInDoorway(Vector3.Lerp(from, destination, t), Quaternion.Slerp(rotation, facing, t), stepping: true);
+            yield return null;
+        }
+        player.PlaceInDoorway(destination, facing);
+    }
+
     private IEnumerator PickUpKeyAndOpenGate()
     {
         moving = true;
+        var blade = FindHeldKeyPart("Gate key | milled blade");
+        var bow = FindHeldKeyPart("Gate key | open bow");
+        Vector3 grip = bow != null ? bow.bounds.center : key.position;
+        Vector3 bladeEnd = grip + Vector3.down * 0.24f;
+        if (blade != null)
+        {
+            Vector3 direction = (blade.bounds.center - grip).normalized;
+            Vector3 extent = blade.bounds.extents;
+            float fromCenter = Vector3.Dot(extent, new Vector3(Mathf.Abs(direction.x), Mathf.Abs(direction.y), Mathf.Abs(direction.z)));
+            bladeEnd = blade.bounds.center + direction * fromCenter * 0.88f;
+        }
+        Vector3 localGrip = key.InverseTransformPoint(grip);
+        Vector3 localTip = key.InverseTransformPoint(bladeEnd);
+
         motion.Face(key.position.x - player.transform.position.x);
         motion.PlayLibraryGesture(CellAnimationLibrary.Motion.FloorPickup, 0.55f);
         yield return motion.Reach(-25f, 34f, 0.25f);
-        yield return Move(key, motion.HandPosition, 0.26f, 0.10f);
-        key.gameObject.SetActive(false);
-        motion.Face(gate.position.x - player.transform.position.x);
-        motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Interact, 0.64f);
-        yield return motion.Reach(54f, 0f, 0.22f);
-        for (float elapsed = 0f; elapsed < 0.22f; elapsed += Time.deltaTime)
+        Transform palm = prisoner != null ? prisoner.KeySocket : null;
+        if (palm != null)
         {
-            motion.SetHandTarget(GateContact(), Mathf.SmoothStep(0f, 1f, elapsed / 0.22f));
+            yield return Move(key, palm.position - key.TransformVector(localGrip), 0.20f, 0.08f);
+            key.SetParent(palm, true);
+        }
+        else
+        {
+            yield return Move(key, motion.HandPosition - key.TransformVector(localGrip), 0.20f, 0.08f);
+        }
+        motion.EndAction();
+
+        Vector3 from = player.transform.position;
+        Quaternion lane = player.transform.rotation;
+        Vector3 stance = new Vector3(gateBlocker.bounds.min.x - 0.50f, from.y, gateLock.position.z - 0.14f);
+        player.SetDoorwayWalk(true);
+        motion.Face(1f);
+        yield return StepToRope(stance, lane);
+        yield return FaceDoor(gateLock);
+
+        key.SetParent(null, true);
+        Vector3 inward = gate.right;
+        Vector3 socket = gateLock.Find("Key slot") is Transform slot ? slot.position : gateLock.position - inward * 0.067f;
+        Quaternion startRotation = key.rotation;
+        Quaternion aligned = Quaternion.FromToRotation(key.TransformVector(localTip - localGrip), inward) * startRotation;
+        Quaternion wrist = prisoner != null ? prisoner.RightWristRotation : Quaternion.identity;
+        Vector3 startTip = key.TransformPoint(localTip);
+        const float insert = 0.47f;
+        for (float elapsed = 0f; elapsed < insert; elapsed += Time.deltaTime)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / insert);
+            Vector3 tip = Vector3.Lerp(startTip, socket - inward * 0.10f, t);
+            SetKeyInHand(tip, Quaternion.Slerp(startRotation, aligned, t), localTip, localGrip, wrist);
             yield return null;
         }
-
-        motion.SetHandTarget(GateContact(), 1f);
-        sound.PlayOneShot(latch, 0.62f);
-        yield return new WaitForSeconds(0.18f);
+        for (float elapsed = 0f; elapsed < 0.19f; elapsed += Time.deltaTime)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / 0.19f);
+            SetKeyInHand(socket + inward * Mathf.Lerp(-0.10f, 0.034f, t), aligned, localTip, localGrip, wrist);
+            yield return null;
+        }
+        for (float elapsed = 0f; elapsed < 0.30f; elapsed += Time.deltaTime)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / 0.30f);
+            Quaternion turn = Quaternion.AngleAxis(t * 48f, inward);
+            SetKeyInHand(socket + inward * 0.034f, turn * aligned, localTip, localGrip, turn * wrist);
+            yield return null;
+        }
+        effects.Play(grateUnlock, 0.62f);
+        Quaternion turned = Quaternion.AngleAxis(48f, inward);
+        for (float elapsed = 0f; elapsed < 0.40f; elapsed += Time.deltaTime)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / 0.40f);
+            Vector3 tip = socket + inward * Mathf.Lerp(0.034f, -0.32f, t) + Vector3.down * (0.24f * t);
+            SetKeyInHand(tip, Quaternion.Slerp(turned * aligned, startRotation, t * t), localTip, localGrip,
+                Quaternion.Slerp(turned * wrist, wrist, t));
+            yield return null;
+        }
+        key.gameObject.SetActive(false);
+        prisoner?.ClearPropGrips();
+        motion.EndAction();
         yield return Open(gate, 100f, Stage.GateOpen);
         motion.EndAction();
+        yield return StepToRope(new Vector3(stance.x, from.y, from.z), lane);
+        player.SetDoorwayWalk(false);
+        moving = false;
+    }
+
+    private Renderer FindHeldKeyPart(string prefix)
+    {
+        foreach (Renderer part in key.GetComponentsInChildren<Renderer>())
+            if (part.enabled && part.name.StartsWith(prefix))
+                return part;
+        return null;
+    }
+
+    private void SetKeyInHand(Vector3 tip, Quaternion rotation, Vector3 localTip, Vector3 localGrip, Quaternion wrist)
+    {
+        key.rotation = rotation;
+        key.position = tip - key.TransformVector(localTip);
+        Vector3 palm = key.TransformPoint(localGrip);
+        Vector3 outside = -gate.right;
+        Vector3 face = gateLock.position + outside * 0.062f;
+        palm += outside * Mathf.Max(0f, 0.095f - Vector3.Dot(palm - face, outside));
+        if (prisoner != null)
+            prisoner.SetPropGrips(default, prisoner.KeyWristForGrip(palm), 0f, 1f, wrist);
+        else
+            motion.SetHandTarget(palm, 1f);
     }
 
     private IEnumerator PullKey()
     {
+        if (sheetRope != null)
+        {
+            yield return PullKeyWithSheetRope();
+            yield break;
+        }
         moving = true;
         rodInUse = true;
         motion.Face(1f);
@@ -469,22 +659,22 @@ public sealed class CellEscape : MonoBehaviour
         yield return TurnRodToward(stowed, direction);
         yield return SlideHook(stowed, keyOnFloor + Vector3.up * 0.17f, direction, 0.40f);
         yield return SlideHook(keyOnFloor + Vector3.up * 0.17f, keyOnFloor, direction, 0.19f);
-        sound.PlayOneShot(latch, 0.32f);
+        effects.Play(keyRattle, 0.32f);
         yield return new WaitForSeconds(0.25f);
         Vector3 retrieved = new Vector3(gate.position.x - 0.65f, keyOnFloor.y, 0.20f);
         Quaternion keyRest = key.rotation;
         const float dragDuration = 0.76f;
-        sound.PlayOneShot(scrape, 0.62f);
+        effects.Play(keyScrape, 0.44f);
         for (float elapsed = 0f; elapsed < dragDuration; elapsed += Time.deltaTime)
         {
             float t = Mathf.SmoothStep(0f, 1f, elapsed / dragDuration);
-            key.position = Vector3.Lerp(keyOnFloor, retrieved, t);
-            key.rotation = Quaternion.AngleAxis(Mathf.Sin(elapsed * 41f) * (1f - t) * 5f, Vector3.up) * keyRest;
+            PlaceDraggedKey(Vector3.Lerp(keyOnFloor, retrieved, t),
+                Quaternion.AngleAxis(Mathf.Sin(elapsed * 41f) * (1f - t) * 5f, Vector3.up) * keyRest);
             PlaceHook(key.position, direction);
             yield return null;
         }
 
-        key.SetPositionAndRotation(retrieved, keyRest);
+        PlaceDraggedKey(retrieved, keyRest);
         PlaceHook(retrieved, direction);
         motion.SetHandTarget(Vector3.zero, 0f);
         yield return DiscardRod();
@@ -492,6 +682,189 @@ public sealed class CellEscape : MonoBehaviour
         stage = Stage.KeyWithinReach;
         motion.EndAction();
         moving = false;
+    }
+
+    private bool UpdateRopeAim()
+    {
+        bool canAim = sheetRope != null && haveRod && !moving && stage == Stage.KeyBehindGate && Near(gate, 1f) &&
+                      (bread == null || !bread.IsHoldingPiece);
+        if (!canAim)
+        {
+            EndRopeAim();
+            return false;
+        }
+        if (Input.GetMouseButtonDown(0))
+            aimingRope = true;
+        if (!aimingRope)
+            return false;
+
+        Vector3 ring = RopeKeyContact;
+        var targetPlane = new Plane(Vector3.forward, ring);
+        Ray ray = levelCamera.ScreenPointToRay(Input.mousePosition);
+        Vector3 point = targetPlane.Raycast(ray, out float distance) ? ray.GetPoint(distance) : ring;
+        point.y = Mathf.Max(ring.y, point.y);
+        Vector3 grip = motion.HandPosition;
+        point = grip + Vector3.ClampMagnitude(point - grip, sheetRope.Length - 0.10f);
+        motion.SetAim(point - grip, true);
+        bread?.ShowAimDot(point);
+
+        if (Input.GetMouseButtonUp(0))
+        {
+            EndRopeAim();
+            StartCoroutine(PullKeyWithSheetRope(point));
+        }
+        return true;
+    }
+
+    private void EndRopeAim()
+    {
+        if (!aimingRope) return;
+        aimingRope = false;
+        bread?.HideAimDot();
+        motion.SetAim(Vector3.zero, false);
+    }
+
+    private IEnumerator PullKeyWithSheetRope(Vector3? aimedPoint = null)
+    {
+        moving = true;
+        motion.Face(1f);
+        yield return motion.Reach(25f, 11f, 0.19f);
+        Vector3 hand = motion.HandPosition;
+        Vector3 windup = hand + new Vector3(-0.19f, 0.32f, 0.31f);
+        Vector3 cast = hand + new Vector3(0.36f, 0.20f, 0.42f);
+        Vector3 startOfKnot = sheetRope.End;
+
+        // The left hand gathers the weighted knot while the right holds the tail.
+        const float gatherSeconds = 0.48f;
+        for (float elapsed = 0f; elapsed < gatherSeconds; elapsed += Time.deltaTime)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / gatherSeconds);
+            SetHaulingHands(Vector3.Lerp(prisoner.GripPoint(true), windup, t), hand);
+            sheetRope.GuideEnd(Vector3.Lerp(startOfKnot, prisoner.GripPoint(true), t));
+            yield return null;
+        }
+
+        Vector3 contact = RopeKeyContact;
+        Vector3 target = aimedPoint ?? contact;
+        bool caughtKey = Vector3.Distance(target, contact) <= 0.36f;
+        if (caughtKey) target = WeightedKeyContact;
+        target.y = Mathf.Max(target.y, 0.115f);
+        const float swingSeconds = 0.18f;
+        for (float elapsed = 0f; elapsed < swingSeconds; elapsed += Time.deltaTime)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / swingSeconds);
+            SetHaulingHands(Vector3.Lerp(windup, cast, t), hand);
+            sheetRope.GuideEnd(prisoner.GripPoint(true));
+            yield return null;
+        }
+
+        // The knot leaves the hand with a throwing velocity, then gravity brings it to the ring.
+        Vector3 release = prisoner.GripPoint(true);
+        float flight = Mathf.Clamp(Vector3.Distance(release, target) / 7.4f, 0.33f, 0.58f);
+        Vector3 throwVelocity = (target - release - 0.5f * Physics.gravity * flight * flight) / flight;
+        for (float elapsed = 0f; elapsed < flight; elapsed += Time.deltaTime)
+        {
+            sheetRope.GuideEnd(release + throwVelocity * elapsed + 0.5f * Physics.gravity * (elapsed * elapsed));
+            SetHaulingHands(cast, hand, 1f - Mathf.SmoothStep(0f, 1f, elapsed / (flight * 0.82f)));
+            yield return null;
+        }
+        if (!caughtKey)
+        {
+            sheetRope.GuideEnd(null);
+            prisoner.ClearPropGrips();
+            motion.EndAction();
+            moving = false;
+            yield break;
+        }
+        sheetRope.GuideEnd(WeightedKeyContact);
+        effects.Play(keyRattle, 0.32f);
+
+        Vector3 start = key.position;
+        Vector3 retrieved = new Vector3(gate.position.x - 0.65f, start.y, 0.20f);
+        Vector3 clearOfGate = new Vector3(gate.position.x - 0.42f, start.y,
+            Mathf.Max(start.z, gateBlocker.bounds.max.z + 0.32f));
+        Quaternion rest = key.rotation;
+        const int strokes = 6;
+        const float strokeSeconds = 0.36f;
+        for (int stroke = 0; stroke < strokes; stroke++)
+        {
+            bool leftPulls = stroke % 2 == 0;
+            effects.Play(keyScrape, 0.28f);
+            for (float elapsed = 0f; elapsed < strokeSeconds; elapsed += Time.deltaTime)
+            {
+                float phase = elapsed / strokeSeconds;
+                float pull = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.11f, 0.91f, phase));
+                float progress = (stroke + pull) / strokes;
+                Vector3 fore = hand + new Vector3(0.32f, 0.08f, 0.17f);
+                Vector3 aft = hand + new Vector3(-0.16f, -0.055f, 0.04f);
+                Vector3 pulling = Vector3.Lerp(fore, aft, pull);
+                Vector3 reaching = Vector3.Lerp(aft, fore, pull) + Vector3.up * (Mathf.Sin(phase * Mathf.PI) * 0.14f);
+                Vector3 left = leftPulls ? pulling : reaching;
+                Vector3 right = leftPulls ? reaching : pulling;
+                // Keep the two forearms separated as the hands pass at the rope.
+                left.z += 0.11f * Mathf.Sin(phase * Mathf.PI);
+                right.z -= 0.08f * Mathf.Sin(phase * Mathf.PI);
+                SetHaulingHands(left, right);
+                sheetRope.Reel(leftPulls, progress);
+
+                Vector3 position = progress < 0.62f
+                    ? Vector3.Lerp(start, clearOfGate, progress / 0.62f)
+                    : Vector3.Lerp(clearOfGate, retrieved, (progress - 0.62f) / 0.38f);
+                Quaternion swivel = Quaternion.Euler(0f, Mathf.Sin(phase * Mathf.PI) * (leftPulls ? 7f : -7f), 0f);
+                PlaceDraggedKey(position, swivel * rest);
+                sheetRope.GuideEnd(WeightedKeyContact);
+                yield return null;
+            }
+        }
+        PlaceDraggedKey(retrieved, rest);
+        sheetRope.Reel(false, 1f);
+        sheetRope.FinishReeling();
+        hand = prisoner.GripPoint(false);
+        prisoner.ClearPropGrips();
+
+        // The loop has come back with the keys. Unhook it so the slack falls while the fist still holds the other end.
+        sheetRope.GuideEnd(null);
+
+        Vector3 drop = hand + new Vector3(-0.23f, -0.16f, -0.11f);
+        yield return MoveRopeHand(hand, drop, 0.30f);
+        sheetRope.Release(new Vector3(-0.38f, -0.22f, -0.12f));
+        haveRod = false;
+        motion.SetCarryingRod(false);
+        for (float elapsed = 0f; elapsed < 0.23f; elapsed += Time.deltaTime)
+        {
+            motion.SetHandTarget(drop, 1f - Mathf.SmoothStep(0f, 1f, elapsed / 0.23f));
+            yield return null;
+        }
+        motion.EndAction();
+        stage = Stage.KeyWithinReach;
+        moving = false;
+    }
+
+    private Vector3 WeightedKeyContact => RopeKeyContact + new Vector3(-0.075f, 0.095f, 0f);
+
+    private void SetHaulingHands(Vector3 left, Vector3 right, float leftWeight = 1f)
+    {
+        prisoner.SetPropGrips(prisoner.LeftWristForGrip(left), prisoner.WristForGrip(right), leftWeight);
+    }
+
+    private Vector3 RopeKeyContact => keyRing != null ? keyRing.bounds.center : key.position;
+
+    private IEnumerator MoveRopeHand(Vector3 from, Vector3 to, float seconds)
+    {
+        for (float elapsed = 0f; elapsed < seconds; elapsed += Time.deltaTime)
+        {
+            motion.SetHandTarget(Vector3.Lerp(from, to, Mathf.SmoothStep(0f, 1f, elapsed / seconds)), 1f);
+            yield return null;
+        }
+        motion.SetHandTarget(to, 1f);
+    }
+
+    private void PlaceDraggedKey(Vector3 position, Quaternion rotation)
+    {
+        if (keyFall != null)
+            keyFall.PlaceOnFloor(position, rotation);
+        else
+            key.SetPositionAndRotation(position, rotation);
     }
 
     private IEnumerator TurnRodToward(Vector3 tip, Vector3 direction)
@@ -576,9 +949,18 @@ public sealed class CellEscape : MonoBehaviour
             rod.TransformPoint(new Vector3(0.29f, 0f, 0f)), rod.TransformPoint(new Vector3(preferred, 0f, 0f)));
     }
 
-    private Vector3 GateContact()
+    private Vector3 DoorPalm(Transform door, Vector3 contact)
     {
-        return gateLock.position - gate.right * 0.055f;
+        var slab = door.GetComponent<BoxCollider>();
+        if (slab == null) return contact;
+        bool ironGate = door == gate;
+        Vector3 normal = ironGate ? door.right : door.forward;
+        Vector3 center = door.TransformPoint(slab.center);
+        if (Vector3.Dot(player.transform.position - center, normal) < 0f) normal = -normal;
+        float halfDepth = ironGate ? slab.size.x * door.lossyScale.x * 0.5f : slab.size.z * door.lossyScale.z * 0.5f;
+        Vector3 palm = contact + normal * 0.075f;
+        palm += normal * Mathf.Max(0f, halfDepth + 0.095f - Vector3.Dot(palm - center, normal));
+        return prisoner != null ? prisoner.WristForGrip(palm) : palm;
     }
 
     private IEnumerator Open(Transform door, float angle, Stage next)
@@ -589,23 +971,25 @@ public sealed class CellEscape : MonoBehaviour
         Quaternion open = Quaternion.AngleAxis(angle, Vector3.up) * closed;
         const float duration = 0.56f;
         Transform handle = door == gate ? gateLock : door.Find("Handle");
+        yield return FaceDoor(handle != null ? handle : door);
         if (door == exit && handle != null)
         {
-            motion.Face(exit.position.x - player.transform.position.x);
             motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Interact, 0.32f);
             yield return motion.Reach(58f, 0f, 0.22f);
-            motion.SetHandTarget(handle.position, 1f);
+            motion.SetHandTarget(DoorPalm(door, handle.position), 1f);
             yield return new WaitForSeconds(0.10f);
         }
 
         motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Push, duration);
+        if (door == exit)
+            effects.Play(doorOpen, 0.60f);
         for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
         {
             float t = elapsed / duration;
             door.rotation = Quaternion.Slerp(closed, open, Mathf.SmoothStep(0f, 1f, t));
             if (handle != null)
-                motion.SetHandTarget(door == gate ? GateContact() : handle.position,
-                    1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.24f, 0.63f, t)));
+                motion.SetHandTarget(DoorPalm(door, handle.position),
+                    1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.10f, 0.38f, t)));
             yield return null;
         }
 
@@ -616,6 +1000,17 @@ public sealed class CellEscape : MonoBehaviour
         blocker.enabled = false;
         stage = next;
         moving = false;
+    }
+
+    private IEnumerator FaceDoor(Transform contact)
+    {
+        Transform actor = player.transform;
+        float side = Vector3.Dot(contact.position - actor.position, actor.right);
+        motion.Face(side);
+        Vector3 direction = actor.right * motion.Facing;
+        // A step back into the interaction stance can have left the model facing away.
+        if (prisoner != null && Vector3.Dot(prisoner.transform.forward, direction) < 0.98f)
+            yield return motion.Reach(0f, 0f, 0.22f);
     }
 
     private static IEnumerator Move(Transform target, Vector3 destination, float duration, float arc = 0f)
@@ -662,8 +1057,9 @@ public sealed class CellEscape : MonoBehaviour
         else if (!moving && stage == Stage.KeyWithinReach && Near(key, 0.72f))
             prompt = "E - Pick up the keys and unlock gate";
         else if (!moving && stage == Stage.KeyBehindGate && Near(gate, 1f))
-            prompt = haveRod ? "E - Snag the keys with the rope" : "There is a sheet rope under the bunk.";
-        else if (!haveRod && stage == Stage.KeyBehindGate && Near(rod, 0.75f))
+            prompt = haveRod && sheetRope != null ? "Hold left mouse to aim. Release to cast.  E - Quick cast"
+                : haveRod ? "E - Snag the keys with the rope" : "There is a sheet rope under the bunk.";
+        else if (!haveRod && stage == Stage.KeyBehindGate && NearRope())
             prompt = "E - Take the sheet rope    Hold Ctrl - Crouch";
         else if (bread != null && bread.IsHoldingPiece)
             prompt = "Hold left mouse to aim. Release to throw.";
@@ -678,49 +1074,8 @@ public sealed class CellEscape : MonoBehaviour
             GUI.Box(new Rect((Screen.width - 380) * 0.5f, Screen.height - 70, 380, 30), prompt);
     }
 
-    private static AudioClip MakeSound(string title, float duration, float low, float high)
-    {
-        const int rate = 22050;
-        var samples = new float[Mathf.RoundToInt(duration * rate)];
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = (float)i / rate;
-            float envelope = Mathf.Min(t * 800f, 1f) * Mathf.Exp(-8f * t / duration);
-            samples[i] = envelope * (Mathf.Sin(t * low * 2f * Mathf.PI) + 0.45f * Mathf.Sin(t * high * 2f * Mathf.PI)) * 0.55f;
-        }
-
-        AudioClip clip = AudioClip.Create(title, samples.Length, 1, rate, false);
-        clip.SetData(samples, 0);
-        return clip;
-    }
-
-    private static AudioClip MakeScrape()
-    {
-        const int rate = 22050;
-        var samples = new float[Mathf.RoundToInt(rate * 0.76f)];
-        var grit = new System.Random(236);
-        float resonance = 0f;
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = (float)i / rate;
-            float noise = (float)grit.NextDouble() * 2f - 1f;
-            resonance = Mathf.Lerp(resonance, noise, 0.22f);
-            float envelope = Mathf.Min(t / 0.035f, 1f) * Mathf.Clamp01((0.76f - t) / 0.12f);
-            float stutter = 0.62f + Mathf.Sin(t * 107f) * 0.28f;
-            samples[i] = envelope * stutter * (resonance * 0.65f + noise * 0.11f + Mathf.Sin(t * 2780f) * 0.065f);
-        }
-
-        var clip = AudioClip.Create("Iron key scraping stone", samples.Length, 1, rate, false);
-        clip.SetData(samples, 0);
-        return clip;
-    }
-
     private void OnDestroy()
     {
         mouseMotion?.Release();
-        Destroy(clang);
-        Destroy(step);
-        Destroy(scrape);
-        Destroy(latch);
     }
 }

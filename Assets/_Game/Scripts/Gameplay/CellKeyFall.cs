@@ -89,7 +89,7 @@ internal sealed class CellKeyFall : MonoBehaviour
         if (!hasFloor)
             return;
 
-        float penetration = floorHeight - LowestPart();
+        float penetration = floorHeight + WallSkin * 0.5f - LowestPart();
         if (penetration < 0.0005f)
             return;
 
@@ -106,6 +106,22 @@ internal sealed class CellKeyFall : MonoBehaviour
 
         if (!HitFloor)
             MarkFloorImpact(floorHeight);
+    }
+
+    private void LateUpdate()
+    {
+        if (body != null && !body.isKinematic)
+            ResolveFloorContact();
+    }
+
+    internal void PlaceOnFloor(Vector3 position, Quaternion rotation)
+    {
+        if (hasFloor)
+            PoseOnFloor(position, rotation, WallSkin * 0.5f);
+        else
+            transform.SetPositionAndRotation(position, rotation);
+        body.position = transform.position;
+        body.rotation = transform.rotation;
     }
 
     private void ResolveWallContact()

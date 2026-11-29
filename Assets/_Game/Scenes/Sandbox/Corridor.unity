@@ -1803,6 +1803,37 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 76229087}
   m_Mesh: {fileID: 10206, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &77623750
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 77623751}
+  m_Layer: 0
+  m_Name: Right grip center
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &77623751
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 77623750}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0.73021126, y: 1.1269945, z: -0.00000008940697}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 474007730}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &85439754
 GameObject:
   m_ObjectHideFlags: 0
@@ -9073,7 +9104,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6320157083571393875, guid: fdb0c555c5f504f949fdeb0539b5b1b8, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.36
+      value: 0.2
       objectReference: {fileID: 0}
     - target: {fileID: 6320157083571393875, guid: fdb0c555c5f504f949fdeb0539b5b1b8, type: 3}
       propertyPath: m_LocalRotation.w
@@ -9113,6 +9144,12 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 6320157083571393875, guid: fdb0c555c5f504f949fdeb0539b5b1b8, type: 3}
       insertIndex: -1
       addedObject: {fileID: 2068905914}
+    - targetCorrespondingSourceObject: {fileID: 6320157083571393875, guid: fdb0c555c5f504f949fdeb0539b5b1b8, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1814410638}
+    - targetCorrespondingSourceObject: {fileID: 6320157083571393875, guid: fdb0c555c5f504f949fdeb0539b5b1b8, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 77623751}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 2540790450936785977, guid: fdb0c555c5f504f949fdeb0539b5b1b8, type: 3}
       insertIndex: -1
@@ -9148,6 +9185,8 @@ MonoBehaviour:
   maxX: 29.7
   wheelRadius: 0.07
   handleHeight: 0.86
+  leftHandle: {fileID: 1814410638}
+  rightHandle: {fileID: 77623751}
 --- !u!65 &474007732
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -9167,8 +9206,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1.27, y: 0.96, z: 0.75}
-  m_Center: {x: 0, y: 0.48, z: 0}
+  m_Size: {x: 1.5, y: 1.14, z: 0.87}
+  m_Center: {x: 0, y: 0.57, z: 0}
 --- !u!1 &478786616
 GameObject:
   m_ObjectHideFlags: 0
@@ -33408,6 +33447,37 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1813975190}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &1814410637
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1814410638}
+  m_Layer: 0
+  m_Name: Left grip center
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1814410638
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1814410637}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -0.73021126, y: 1.1269945, z: -0.00000008940697}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 474007730}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1815652903
 GameObject:
   m_ObjectHideFlags: 0
@@ -38158,7 +38228,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 1.18, y: 1.6, z: 1.16}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1069567732}

@@ -19,14 +19,20 @@ public static class PrisonerSetup
     const string ModelObjectName = "Prisoner Model";
 
     static readonly HashSet<string> LoopingClips = new HashSet<string>
-        { "Idle", "Walk", "CrouchIdle", "SneakWalk", "PullRod", "PushCart",
-          "Run_Loop", "Crouch_Walk", "Crouch_Idle", "HideInBasket_Idle", "Jump_Air", "Run_Jump_Air" };
+        { "Idle", "Walk", "CrouchIdle", "SneakWalk", "PullRod", "PushCart", "FaceCamera_Idle",
+          "Run_Loop", "Crouch_Walk", "Crouch_Idle", "HideInBasket_Idle", "Jump_Air", "Run_Jump_Air",
+          "Fall_Flail_Loop", "Water_Tread_Loop", "ClimbLadder_Loop", "Swim_Up_Loop" };
 
     // Locomotion clips travel in Blender; here the Rigidbody moves the hero, so their XZ travel is
     // dropped (root motion is not applied). Action clips keep it baked so he visibly runs under a gate.
     static readonly HashSet<string> InPlaceClips = new HashSet<string>
         { "Run_Start", "Run_Loop", "Run_Stop", "Walk_To_Run", "Run_To_Walk", "Run_Turn_L", "Run_Turn_R",
           "Run_Jump_Start", "Run_Jump_Air", "Run_Jump_Land", "Jump_Start", "Jump_Air", "Jump_Land", "Crouch_Walk" };
+
+    static readonly HashSet<string> OriginalRootClips = new HashSet<string>
+        { "WakeUp", "LiftGate", "JumpIntoBasket", "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop",
+          "TurnValve_Water", "ClimbLadder_Loop", "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp",
+          "Turn_ToCamera", "FaceCamera_Idle", "Turn_FromCamera" };
 
     [MenuItem("Tools/Prisoner/Setup")]
     public static void Setup()
@@ -327,11 +333,9 @@ public static class PrisonerSetup
             clip.heightFromFeet = false;
             clip.lockRootPositionXZ = true;
             clip.keepOriginalPositionXZ = false;   // Based Upon: Center of Mass
-            // Staged clips replay the Blender set (bed, gate, cart) relative to the rig origin.
-            if (name == "WakeUp" || name == "LiftGate" || name == "JumpIntoBasket")
+            // Staged clips keep the original rig origin so their poses align with the scene props.
+            if (OriginalRootClips.Contains(name))
             {
-                // Lying down, the body orientation and centre of mass swing 90 degrees and slide the
-                // whole clip sideways. Keep the Blender root so the bed stays behind the hero along X.
                 clip.keepOriginalOrientation = true;
                 clip.keepOriginalPositionXZ = true;
             }
@@ -458,9 +462,13 @@ public static class PrisonerSetup
         // CellMotion's gestures and back to Idle when the action is over.
         for (int i = 0; i < ActionStates.Length; i++)
         {
-            AnimatorState action = State(machine, ActionStates[i], new Vector3(800f, i * 70f), "ActionMul");
+            string stateName = ActionStates[i];
+            bool mirrored = stateName.EndsWith("_M");
+            string sourceClip = mirrored ? stateName.Substring(0, stateName.Length - 2) : stateName;
+            AnimatorState action = State(machine, sourceClip, new Vector3(800f, i * 70f), "ActionMul");
+            action.name = stateName;
             // The clip lies on its left side; mirrored, the head rests on the bunk's pillow end.
-            action.mirror = ActionStates[i] == "WakeUp";
+            action.mirror = stateName == "WakeUp" || mirrored;
             action.iKOnFeet = false;
         }
 
@@ -469,7 +477,9 @@ public static class PrisonerSetup
 
     static readonly string[] ActionStates = { "WakeUp", "BedDismount", "Reach", "PickUp", "OpenDoor", "PushCart", "Throw",
         "EatBread", "LiftGate", "PullLeverOverhead", "ClimbUp", "JumpIntoBasket", "HideInBasket_Idle", "PickUpKey",
-        "PickUpRod" };
+        "PickUpRod", "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water",
+        "ClimbLadder_Loop", "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp",
+        "Turn_ToCamera", "Turn_ToCamera_M", "FaceCamera_Idle", "Turn_FromCamera", "Turn_FromCamera_M" };
 
     [MenuItem("Tools/Prisoner/Rebuild Animator Controller")]
     public static void RebuildController()

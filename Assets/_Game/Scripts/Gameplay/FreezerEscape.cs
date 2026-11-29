@@ -30,7 +30,8 @@ public sealed partial class FreezerEscape : MonoBehaviour
     [SerializeField] private UnityEngine.UI.Text clockLabel;
     [SerializeField] private UnityEngine.UI.Text hintLabel;
 
-    [SerializeField, Min(8f)] private float secondsBeforeFreezing = 46f;
+    [Tooltip("Seconds in the cold store before he freezes. A clean run takes about 20 s.")]
+    [SerializeField, Min(8f)] private float secondsBeforeFreezing = 32f;
     [SerializeField, Range(0.2f, 1f)] private float minimumWalkSpeed = 0.48f;
     [SerializeField, Min(1f)] private float doorTravel = 2.8f;
     [SerializeField, Min(0.3f)] private float maximumClimb = 0.77f;
@@ -39,6 +40,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
     private Rigidbody body;
     private CapsuleCollider capsule;
     private CellMotion motion;
+    private PrisonerAnimatorBridge prisoner;
     private Transform torso;
     private BoxCollider[] ledges;
     private BoxCollider heldCrate;
@@ -50,6 +52,13 @@ public sealed partial class FreezerEscape : MonoBehaviour
     private float shortCrateStart;
     private float tallCrateStart;
     private float gripOffset;
+    private float gripTarget;
+    private bool pushPose;
+    private Vector3 climbStart, climbLanding;
+    private float climbProgress;
+    private Transform[] shiverBones;
+    // Body centre to the crate face while pushing: close enough for the hands to rest on it.
+    private const float PushReach = 0.44f;   // just outside the capsule radius (0.42)
     private float feedbackUntil;
     private string feedback;
     private Coroutine climb;
@@ -67,6 +76,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
         body = player.GetComponent<Rigidbody>();
         capsule = player.GetComponent<CapsuleCollider>();
         motion = player.GetComponent<CellMotion>();
+        prisoner = player.GetComponentInChildren<PrisonerAnimatorBridge>();
         ledges = new[] { shortCrate, tallCrate, shelf };
         shortCrateStart = shortCrate.transform.position.x;
         tallCrateStart = tallCrate.transform.position.x;
@@ -77,10 +87,18 @@ public sealed partial class FreezerEscape : MonoBehaviour
         freezerSound.volume = 0f;
         crateSound.volume = 0f;
         laundrySound.volume = 0f;
+        shutterSound = PrisonSfx.Create(laundryDoor.parent, "Laundry shutter audio", 14f);
+        shutterSound.transform.position = laundryDoor.position;
+        shutterLiftClip = PrisonSfx.Load("GateLift");
+        shutterDropClip = PrisonSfx.Load("GateLower");
+        freezerLatch = PrisonSfx.Create(freezerDoor, "Freezer shutter latch", 12f);
+        shutterCloseClip = PrisonSfx.Load("SteelDoorClose");
     }
 
     private void Start()
     {
+        SetUpLaundryShutter();
+        BuildShutterButton();
         Transform[] playerParts = player.GetComponentsInChildren<Transform>();
         torso = System.Array.Find(playerParts, part => part.name == "Torso at Hips");
         if (!arriving)
@@ -130,6 +148,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
         }
 
         UpdateBlackout(Time.deltaTime);
+        UpdatePushPose();
         UpdatePresentation();
     }
 
@@ -138,17 +157,33 @@ public sealed partial class FreezerEscape : MonoBehaviour
         if (phase == Phase.Kitchen && body.position.x >= Doorway + 0.68f)
         {
             phase = Phase.Trapped;
-            mechanismSound.Play();
+            freezerLatch.Play(shutterCloseClip, 0.52f);
             Show("Door locked   /   Find the emergency release", 2.5f);
         }
 
-        if (phase == Phase.Blackout && laundryOpen && body.position.x >= laundryDoor.position.x + 0.65f)
+        if (phase == Phase.Blackout && laundryOpen)
         {
-            phase = Phase.Laundry;
-            SlamLaundryShutter();
+            float pastShutter = body.position.x - laundryDoor.position.x;
+            if (pastShutter >= 0.65f)
+            {
+                phase = Phase.Laundry;
+                SlamLaundryShutter(crossed: true);
+            }
+            else if (Time.time >= shutterOpenUntil)
+            {
+                // Time is up: down it comes, whoever is under it.
+                SlamLaundryShutter(crossed: false);
+            }
         }
 
-        if (phase == Phase.Laundry && body.position.x >= levelExit.position.x)
+        // Made it through while it was already coming down.
+        if (phase == Phase.Blackout && shutterDropping && !slammed && body.position.x - laundryDoor.position.x >= 0.65f)
+        {
+            phase = Phase.Laundry;
+            slammed = true;
+        }
+
+        if (phase == Phase.Laundry && body.position.x >= levelExit.position.x && body.position.y > -1f)
         {
             phase = Phase.Escaped;
             SetPlayerActive(false);
@@ -167,13 +202,23 @@ public sealed partial class FreezerEscape : MonoBehaviour
             return;
 
         phase = Phase.Frozen;
-        if (climb != null)
-            StopCoroutine(climb);
+        AbortClimb();
         if (leverPull != null)
+        {
             StopCoroutine(leverPull);
+            prisoner?.FinishActionSegment();
+        }
         ReleaseCrate();
         motion.EndAction();
         SetPlayerActive(false);
+        StartCoroutine(GameOverAfter(1.6f));
+    }
+
+    // Any defeat: a beat to see what happened, then GAME OVER and the level restarts from its beginning.
+    private IEnumerator GameOverAfter(float seconds)
+    {
+        yield return new WaitForSeconds(seconds);
+        GameOverScreen.Show();
     }
 
     private void FixedUpdate()
@@ -185,7 +230,14 @@ public sealed partial class FreezerEscape : MonoBehaviour
         float multiplier = Mathf.Lerp(1f, minimumWalkSpeed, Mathf.SmoothStep(0f, 1f, cold));
         float limit = (heldCrate == null ? player.WalkSpeed : crateSpeed) * multiplier;
         velocity.x = Mathf.Clamp(velocity.x, -limit, limit);
-        if (heldCrate != null)
+        if (heldCrate != null && !Mathf.Approximately(gripOffset, gripTarget))
+        {
+            // Stepping in against the crate first.
+            float step = Time.fixedDeltaTime;
+            gripOffset = Mathf.MoveTowards(gripOffset, gripTarget, step * 1.6f);
+            velocity.x = (heldCrate.bounds.center.x + gripOffset - body.position.x) / step;
+        }
+        else if (heldCrate != null)
         {
             float step = Time.fixedDeltaTime;
             float desiredCrateX = body.position.x + velocity.x * step - gripOffset;
@@ -195,12 +247,139 @@ public sealed partial class FreezerEscape : MonoBehaviour
         body.linearVelocity = velocity;
     }
 
+    // Kamil's PushCart: leaning in, both hands on the crate. Played forwards when pushing, backwards
+    // when pulling, held still when the crate stops.
+    private void UpdatePushPose()
+    {
+        if (prisoner == null)
+            return;
+        bool pushing = heldCrate != null && !body.isKinematic;
+        // Kamil's PushCrate is authored for a chest-high crate (the tall one); the low crate takes the deep
+        // PushCart lean so the hands reach it.
+        if (pushing)
+        {
+            string push = heldCrate.bounds.max.y > 0.8f && prisoner.HasState("PushCrate") ? "PushCrate" : "PushCart";
+            if (pushState != null && pushState != push)
+                prisoner.ReleaseAction(pushState);
+            pushState = push;
+            prisoner.HoldAction(push);
+            int facing = gripOffset > 0f ? -1 : 1;
+            float vx = body.linearVelocity.x;
+            float rate = Mathf.Abs(vx) < 0.05f ? 0f : Mathf.Sign(vx) * facing * Mathf.Clamp(Mathf.Abs(vx) / 1.1f, 0.4f, 1.3f);
+            prisoner.SetHeldRate(rate);
+            Bounds box = heldCrate.bounds;
+            // Hands on the near top edge of the crate; the model leans in from the capsule's edge.
+            float faceX = box.center.x - facing * (box.extents.x - 0.06f);
+            float y = box.max.y + 0.02f;
+            prisoner.SetHeldOffset(Vector3.right * facing * 0.2f);
+            prisoner.SetPropGrips(new Vector3(faceX, y, body.position.z + 0.17f * facing),
+                new Vector3(faceX, y, body.position.z - 0.17f * facing));
+        }
+        else if (pushPose)
+        {
+            prisoner.ReleaseAction(pushState);
+            pushState = null;
+            prisoner.ClearPropGrips();
+            prisoner.SetHeldOffset(Vector3.zero);
+        }
+        pushPose = pushing;
+        UpdateColdPose();
+    }
+
+    // Kamil's cold clips: a ColdReaction when the door locks him in, ColdShiver_Loop whenever he stands
+    // still in the cold (and frozen at the end). Moving or acting hands back to the normal clips.
+    private bool coldReacted, shivering;
+    private string pushState;
+    private void UpdateColdPose()
+    {
+        if (ColdActive && !coldReacted && prisoner.HasState("ColdReaction") && !prisoner.InAction)
+        {
+            coldReacted = true;
+            prisoner.PlayAction("ColdReaction");
+        }
+        if (!ColdActive && phase != Phase.Frozen)
+            coldReacted = false;
+        bool still = !body.isKinematic && Mathf.Abs(body.linearVelocity.x) < 0.05f && player.IsGrounded;
+        bool want = prisoner.HasState("ColdShiver_Loop") && heldCrate == null && climb == null && leverPull == null &&
+                    ((ColdActive && cold > 0.2f && still) || phase == Phase.Frozen);
+        if (want && !shivering && (!prisoner.InAction || phase == Phase.Frozen))
+        {
+            prisoner.HoldAction("ColdShiver_Loop");
+            shivering = true;
+        }
+        else if (!want && shivering)
+        {
+            prisoner.ReleaseAction("ColdShiver_Loop");
+            shivering = false;
+        }
+    }
+
+    // Cold: the Blender prisoner hunches, pulls his arms in and shivers harder as the clock runs down.
+    private void ApplyShiver()
+    {
+        if (prisoner == null || prisoner.Overridden || prisoner.Staged)
+            return;
+        float amount = ColdActive ? Mathf.Lerp(0.2f, 1f, cold) : phase == Phase.Frozen ? 1f : 0f;
+        if (amount <= 0f)
+            return;
+        var animator = prisoner.GetComponent<Animator>();
+        if (shiverBones == null)
+            shiverBones = new[]
+            {
+                animator.GetBoneTransform(HumanBodyBones.Spine), animator.GetBoneTransform(HumanBodyBones.Chest),
+                animator.GetBoneTransform(HumanBodyBones.Neck), animator.GetBoneTransform(HumanBodyBones.Head),
+                animator.GetBoneTransform(HumanBodyBones.LeftUpperArm), animator.GetBoneTransform(HumanBodyBones.LeftLowerArm),
+                animator.GetBoneTransform(HumanBodyBones.RightUpperArm), animator.GetBoneTransform(HumanBodyBones.RightLowerArm),
+                animator.GetBoneTransform(HumanBodyBones.LeftHand), animator.GetBoneTransform(HumanBodyBones.RightHand),
+            };
+        Transform model = prisoner.transform;
+        Vector3 right = model.right, forward = model.forward, up = model.up;
+        bool frozen = phase == Phase.Frozen;
+        float t = Time.time;
+        float tremor = frozen ? 0.35f : Mathf.Lerp(1.2f, 4.2f, amount);
+        float jitter = (Mathf.Sin(t * 47f) + 0.45f * Mathf.Sin(t * 83f + 1.3f) + 0.3f * Mathf.Sin(t * 29f)) * tremor;
+        float jitter2 = (Mathf.Sin(t * 53f + 0.7f) + 0.4f * Mathf.Sin(t * 71f)) * tremor;
+        float hunch = (frozen ? 22f : 9f) * amount;
+        for (int i = 0; i < 4; i++)
+        {
+            Transform bone = shiverBones[i];
+            if (bone == null) continue;
+            float share = i == 1 ? 0.45f : i == 3 ? 0.25f : 0.3f;
+            bone.rotation = Quaternion.AngleAxis(hunch * share + jitter * share, right) *
+                            Quaternion.AngleAxis(jitter2 * share, forward) * bone.rotation;
+        }
+        // Arms pulled in across the chest, hugging himself (not while the hands are busy).
+        if (prisoner.InAction)
+            return;
+        Transform chest = shiverBones[1] != null ? shiverBones[1] : shiverBones[0];
+        if (chest == null) return;
+        Vector3 hug = chest.position + forward * 0.32f * model.lossyScale.y - up * 0.12f;
+        for (int side = 0; side < 2; side++)
+        {
+            Transform upper = shiverBones[4 + side * 2], lower = shiverBones[5 + side * 2];
+            if (upper == null || lower == null) continue;
+            Vector3 arm = (lower.position - upper.position).normalized;
+            Vector3 toward = (hug - upper.position).normalized;
+            float pull = Mathf.Lerp(0.3f, 0.75f, amount) + (frozen ? 0.15f : 0f);
+            upper.rotation = Quaternion.FromToRotation(arm, Vector3.Slerp(arm, toward, pull)) * upper.rotation;
+            // Forearm folds across the chest toward the other shoulder.
+            Transform hand = shiverBones[8 + side];
+            if (hand == null) continue;
+            Vector3 fore = (hand.position - lower.position).normalized;
+            Vector3 across = (chest.position + up * 0.12f - lower.position).normalized;
+            Quaternion shake = Quaternion.AngleAxis(jitter * 0.8f, forward);
+            lower.rotation = shake * Quaternion.FromToRotation(fore, Vector3.Slerp(fore, across, Mathf.Lerp(0.35f, 0.8f, amount))) * lower.rotation;
+        }
+    }
+
     private void LateUpdate()
     {
         if (Time.deltaTime <= 0f)
             return;
 
-        if (torso != null && Phase.Kitchen != phase && Phase.Escaped != phase)
+        ApplyShiver();
+
+        if (torso != null && motion.enabled && Phase.Kitchen != phase && Phase.Escaped != phase)
         {
             float shiver = phase == Phase.Frozen ? -9f :
                 (Mathf.Sin(Time.time * 42f) + 0.32f * Mathf.Sin(Time.time * 67f)) * Mathf.Lerp(0.55f, 2.8f, cold);
@@ -250,7 +429,10 @@ public sealed partial class FreezerEscape : MonoBehaviour
             return;
 
         heldCrate = target;
+        player.AllowDirectionTurn = false;
         gripOffset = body.position.x - target.bounds.center.x;
+        // He steps in until his hands are on the crate (FixedUpdate walks him there, the crate stays put).
+        gripTarget = Mathf.Sign(gripOffset) * (target.bounds.extents.x + PushReach);
         motion.Face(-gripOffset);
         Physics.IgnoreCollision(capsule, heldCrate, true);
     }
@@ -292,6 +474,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
 
         Physics.IgnoreCollision(capsule, heldCrate, false);
         heldCrate = null;
+        player.AllowDirectionTurn = true;
         motion.EndAction();
     }
 
@@ -317,13 +500,13 @@ public sealed partial class FreezerEscape : MonoBehaviour
         return closest;
     }
 
-    private bool TryFindLedge(out Vector3 landing, out Vector3 handhold)
+    private bool TryFindLedge(out Bounds chosen, out Vector3 landing)
     {
-        landing = handhold = default;
+        chosen = default;
+        landing = default;
         if (!player.IsGrounded)
             return false;
 
-        Bounds chosen = default;
         float best = 0.73f;
         foreach (BoxCollider ledge in ledges)
         {
@@ -338,64 +521,135 @@ public sealed partial class FreezerEscape : MonoBehaviour
         }
         if (chosen.size == Vector3.zero)
             return false;
-
         bool fromLeft = body.position.x < chosen.center.x;
         float edge = fromLeft ? chosen.min.x : chosen.max.x;
         float inset = Mathf.Min(0.34f, chosen.extents.x * 0.8f) * (fromLeft ? 1 : -1);
         landing = new Vector3(edge + inset, chosen.max.y - SoleOffset + 0.025f, body.position.z);
-        handhold = new Vector3(edge + inset * 0.3f, chosen.max.y, body.position.z - 0.15f);
         return true;
     }
 
     private void TryClimb()
     {
-        if (TryFindLedge(out Vector3 landing, out Vector3 handhold))
-            climb = StartCoroutine(Climb(landing, handhold));
+        if (TryFindLedge(out Bounds ledge, out Vector3 landing))
+            climb = StartCoroutine(Climb(ledge, landing));
     }
 
-    private IEnumerator Climb(Vector3 landing, Vector3 handhold)
+    private IEnumerator Climb(Bounds ledge, Vector3 landing)
     {
-        Vector3 start = body.position;
-        SetPlayerActive(false);
+        Vector3 start = StopForAction();
         body.detectCollisions = false;
-        motion.Face(landing.x - start.x);
-        motion.SetHandTarget(handhold, 1f);
-        float duration = Mathf.Lerp(0.49f, 0.88f, cold);
-        for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
+        climbStart = start;
+        climbLanding = landing;
+        climbProgress = 0f;
+        int dir = landing.x >= start.x ? 1 : -1;
+        motion.Face(dir);
+        float edge = dir > 0 ? ledge.min.x : ledge.max.x;
+        float faceGap = capsule.radius + 0.04f;
+        float step = Mathf.Max(0f, dir * (edge - start.x) - faceGap);
+        Vector3 stance = start + Vector3.right * (step * dir);
+        float approachSeconds = step / 1.85f;
+        for (float elapsed = 0f; elapsed < approachSeconds; elapsed += Time.deltaTime)
         {
-            float progress = elapsed / duration;
-            float raise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(progress / 0.74f));
-            float across = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.37f, 1f, progress));
-            body.position = new Vector3(Mathf.Lerp(start.x, landing.x, across),
-                Mathf.Lerp(start.y, landing.y, raise) + Mathf.Sin(progress * Mathf.PI) * 0.06f, start.z);
+            player.PlaceInDoorway(Vector3.Lerp(start, stance, elapsed / approachSeconds),
+                player.transform.rotation, stepping: true);
             yield return null;
         }
-        body.position = landing;
+        player.PlaceInDoorway(stance, player.transform.rotation);
+
+        yield return Mantle(stance, landing, edge, ledge.max.y, dir);
+        PlacePlayer(landing);
         body.detectCollisions = true;
-        SetPlayerActive(true);
+        Physics.SyncTransforms();
         motion.EndAction();
+        player.SetDoorwayWalk(false);
         climb = null;
     }
 
+    // Frozen or caught mid-climb: end the scripted pose, put him down where the climb was heading.
+    private void AbortClimb()
+    {
+        if (climb == null)
+            return;
+        StopCoroutine(climb);
+        climb = null;
+        prisoner?.EndOverride();
+        body.detectCollisions = true;
+        PlacePlayer(climbProgress > 0.5f ? climbLanding : climbStart);
+        motion.EndAction();
+        player.SetDoorwayWalk(false);
+    }
+
+    private IEnumerator Mantle(Vector3 stance, Vector3 landing, float edge, float top, int direction)
+    {
+        var palm = new Vector3(edge + direction * 0.09f, top + 0.045f, stance.z);
+        Vector3 handsApart = Vector3.forward * (0.17f * direction);
+        float height = landing.y - stance.y;
+        float duration = Mathf.Lerp(0.88f, 1.12f, Mathf.InverseLerp(0.25f, 0.72f, height)) *
+            Mathf.Lerp(1f, 1.22f, cold);
+        const float blendSeconds = 0.12f;
+        if (prisoner != null)
+        {
+            prisoner.BeginOverride("ClimbOnto", 0f, false, blendSeconds, 0.28f);
+            prisoner.ClampFeet(true, true);
+        }
+
+        // Plant both palms while the soles are still at the starting height. The rise overlaps
+        // with the knee and hips moving over the edge, then the hands release as the feet land.
+        for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
+        {
+            float t = elapsed / duration;
+            float grip = ClimbEase(0.05f, 0.24f, t) * (1f - ClimbEase(0.66f, 0.94f, t));
+            float rise = ClimbEase(0.25f, 0.82f, t);
+            float cross = ClimbEase(0.43f, 0.96f, t);
+            float clearance = 0.045f * Mathf.Sin(Mathf.PI * ClimbEase(0.46f, 0.98f, t));
+            climbProgress = cross;
+            PlacePlayer(new Vector3(Mathf.Lerp(stance.x, landing.x, cross),
+                Mathf.Lerp(stance.y, landing.y, rise) + clearance, stance.z));
+
+            if (prisoner != null)
+            {
+                // The imported clip has already straightened up by frame 60. Use the
+                // loaded arms and tucked knee before frame 40, then play the stand.
+                float pose = t < 0.65f
+                    ? Mathf.Lerp(0.28f, 0.40f, t / 0.65f)
+                    : Mathf.Lerp(0.40f, 0.57f, Mathf.InverseLerp(0.65f, 1f, t));
+                prisoner.ScrubOverride(pose, finishBlend: elapsed >= blendSeconds);
+                prisoner.SetOverridePose(direction, 20f * grip);
+                prisoner.SetLedgeGrips(palm + handsApart, palm - handsApart, grip);
+            }
+            else
+            {
+                motion.SetHandTarget(palm - handsApart, grip);
+            }
+            yield return null;
+        }
+        prisoner?.EndOverride("Idle");
+    }
+
+    private static float ClimbEase(float start, float end, float progress) =>
+        Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, end, progress));
+
     private IEnumerator PullLever()
     {
-        player.SetDoorwayWalk(true);
-        Transform actor = player.transform;
-        Vector3 startPosition = actor.position;
+        Vector3 startPosition = StopForAction();
         Vector3 stance = startPosition;
         stance.x = leverGrip.position.x - .28f;
         float stepDuration = Mathf.Abs(stance.x - startPosition.x) / 1.55f;
         for (float elapsed = 0f; elapsed < stepDuration; elapsed += Time.deltaTime)
         {
             float step = Mathf.SmoothStep(0f, 1f, elapsed / stepDuration);
-            actor.position = Vector3.Lerp(startPosition, stance, step);
+            PlacePlayer(Vector3.Lerp(startPosition, stance, step));
             yield return null;
         }
-        actor.position = stance;
+        PlacePlayer(stance);
 
         motion.Face(leverHandle.position.x - body.position.x);
         const float reachDuration = 0.18f;
-        motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Interact, reachDuration);
+        const float duration = 0.42f;
+        if (prisoner != null)
+            prisoner.PlayActionSegment("PullLeverOverhead", 63f, reachDuration + duration);
+        else
+            motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Interact, reachDuration);
         for (float elapsed = 0f; elapsed < reachDuration; elapsed += Time.deltaTime)
         {
             motion.SetHandTarget(leverGrip.position, Mathf.SmoothStep(0f, 1f, elapsed / reachDuration));
@@ -404,7 +658,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
 
         Quaternion start = leverHandle.localRotation;
         Quaternion pulled = start * Quaternion.Euler(0f, 0f, 68f);
-        const float duration = 0.42f;
+        PropClip.Find("OverheadLever")?.Play(duration);
         mechanismSound.Play();
         for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
         {
@@ -418,6 +672,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
         phase = Phase.Blackout;
         BeginBlackout();
         Show("Power cut   /   Laundry lock released", 2.4f);
+        prisoner?.FinishActionSegment();
         motion.EndAction();
         Physics.SyncTransforms();
         player.SetDoorwayWalk(false);
@@ -429,6 +684,19 @@ public sealed partial class FreezerEscape : MonoBehaviour
         Mathf.Abs(Feet - shelf.bounds.max.y) < 0.16f;
 
     private bool NearBrokenRelease() => Mathf.Abs(body.position.x - brokenRelease.position.x) < 0.84f;
+
+    private Vector3 StopForAction()
+    {
+        Vector3 position = player.transform.position;
+        player.SetDoorwayWalk(true);
+        PlacePlayer(position);
+        return position;
+    }
+
+    private void PlacePlayer(Vector3 position)
+    {
+        body.position = player.transform.position = position;
+    }
 
     private void SetPlayerActive(bool active)
     {
@@ -454,14 +722,16 @@ public sealed partial class FreezerEscape : MonoBehaviour
     private string Hint()
     {
         if (phase == Phase.Frozen)
-            return "Too cold   /   R  Retry";
+            return GameOverScreen.Showing ? string.Empty : "Too cold";
         if (phase == Phase.Caught)
-            return GameManager.Instance == null ? "Caught by the cook   /   R  Retry" : "Caught by the cook";
+            return GameOverScreen.Showing ? string.Empty : caughtReason ?? "Caught by the cook";
         if (phase == Phase.Blackout)
             return BlackoutHint();
         if (phase == Phase.Escaped)
             return GameManager.Instance == null ? "R  Replay" : string.Empty;
-        if (phase is Phase.Kitchen or Phase.Laundry)
+        if (phase == Phase.Laundry)
+            return string.Empty;   // the sewer shows its own prompts
+        if (phase == Phase.Kitchen)
             return string.Empty;
         if (Time.time < feedbackUntil)
             return feedback;
@@ -511,14 +781,14 @@ public sealed partial class FreezerEscape : MonoBehaviour
         kitchenSound.mute = freezerSound.mute = crateSound.mute = mechanismSound.mute = laundrySound.mute = muted;
         mechanismSound.volume = 0.6f * volume;
         float freezerMix = phase == Phase.Frozen || ColdActive ? 1f : 0f;
-        float laundryMix = phase is Phase.Laundry or Phase.Escaped ? 1f : 0f;
+        float laundryMix = (phase is Phase.Laundry or Phase.Escaped) && !SewerKeys.HeroInSewer ? 1f : 0f;
         // Without power the compressors spin down and the kitchen falls silent.
         float powerMix = powerOut ? 0f : 1f;
         if (powerOut)
             freezerSound.pitch = Mathf.MoveTowards(freezerSound.pitch, 0.32f, Time.unscaledDeltaTime * 0.8f);
         float fade = powerOut ? 0.4f : 0.65f;
         freezerSound.volume = Mathf.MoveTowards(freezerSound.volume, (powerOut ? 0f : freezerMix) * 0.29f * volume, Time.unscaledDeltaTime * fade);
-        kitchenSound.volume = Mathf.MoveTowards(kitchenSound.volume, powerMix * (1f - freezerMix) * (1f - laundryMix) * 0.3f * volume, Time.unscaledDeltaTime * 0.85f);
+        kitchenSound.volume = Mathf.MoveTowards(kitchenSound.volume, powerMix * (1f - freezerMix) * (1f - laundryMix) * 0.07f * volume, Time.unscaledDeltaTime * 0.85f);
         laundrySound.volume = Mathf.MoveTowards(laundrySound.volume, laundryMix * 0.27f * volume, Time.unscaledDeltaTime * 0.58f);
         float slide = heldCrate != null && !body.isKinematic ? Mathf.Abs(body.linearVelocity.x) : 0f;
         crateSound.volume = Mathf.MoveTowards(crateSound.volume,

@@ -11,6 +11,8 @@ public sealed partial class CellMotion
     private float aimBlend;
     private bool aimWristSweepInitialized;
     private float aimWristSweep;
+    internal float AimWeight => Mathf.SmoothStep(0f, 1f, aimBlend);
+    internal Vector3 AimDirection => new Vector3(Mathf.Cos(aimAngle * Mathf.Deg2Rad), Mathf.Sin(aimAngle * Mathf.Deg2Rad), 0f);
 
     public void SetAim(Vector3 direction, bool active)
     {
@@ -19,6 +21,8 @@ public sealed partial class CellMotion
         if (!aimRequested)
             return;
 
+        if (Mathf.Abs(direction.x) > 0.24f)
+            Face(direction.x);
         requestedAimAngle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
         if (aimBlend <= 0f)
             aimAngle = requestedAimAngle;

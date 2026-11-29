@@ -20,7 +20,12 @@ public sealed class PlateGate : MonoBehaviour
     private Vector3 leafRest;
     private float open;
     private bool wasPressed;
-    private bool wasMoving;
+    private int motionDirection;
+    private PrisonSfx plateSound;
+    private PrisonSfx gateSound;
+    private AudioClip click;
+    private AudioClip lift;
+    private AudioClip lower;
 
     public bool Pressed { get; private set; }
     public bool CartOnPlate { get; private set; }
@@ -32,18 +37,29 @@ public sealed class PlateGate : MonoBehaviour
     {
         treadRest = tread.localPosition;
         leafRest = leaf.localPosition;
+        plateSound = PrisonSfx.Create(plate, "Pressure plate sound", 14f);
+        gateSound = PrisonSfx.Create(leaf.parent, "Gate motor", 18f);
+        gateSound.transform.position = leaf.position;
+        click = PrisonSfx.Load("PlateClick");
+        lift = PrisonSfx.Load("GateLift");
+        lower = PrisonSfx.Load("GateLower");
     }
 
     public void ResetGate(bool cartHolds)
     {
         open = cartHolds ? 1f : 0f;
         Pressed = wasPressed = CartOnPlate = cartHolds;
-        wasMoving = false;
+        motionDirection = 0;
+        gateSound.Stop();
+        plateSound.Stop();
         Apply();
     }
 
     private void Update()
     {
+        if (Time.deltaTime <= 0f)
+            return;
+
         float plateX = plate.position.x;
         CartOnPlate = cart != null && Mathf.Abs(cart.X - plateX) <= plateHalfWidth - cart.HalfLength * 0.45f;
         bool standing = player != null && Mathf.Abs(player.position.x - plateX) <= plateHalfWidth - 0.1f
@@ -51,7 +67,7 @@ public sealed class PlateGate : MonoBehaviour
         Pressed = CartOnPlate || standing;
         if (Pressed != wasPressed)
         {
-            if (AudioManager.Instance != null) AudioManager.Instance.Play(AudioIds.PressurePlate);
+            plateSound.Play(click, Pressed ? 0.52f : 0.30f);
             wasPressed = Pressed;
         }
 
@@ -62,10 +78,13 @@ public sealed class PlateGate : MonoBehaviour
         float goal = Pressed || (inDoorway && open > 0.05f) ? 1f : 0f;
         float before = open;
         open = Mathf.MoveTowards(open, goal, Time.deltaTime * (goal > open ? liftSpeed : dropSpeed) / liftHeight);
-        bool moving = !Mathf.Approximately(before, open);
-        if (moving && !wasMoving && AudioManager.Instance != null)
-            AudioManager.Instance.Play(goal > before ? AudioIds.GateOpen : AudioIds.GateClose);
-        wasMoving = moving;
+        int direction = open > before ? 1 : open < before ? -1 : 0;
+        if (direction != 0 && direction != motionDirection)
+        {
+            gateSound.Stop();
+            gateSound.Play(direction > 0 ? lift : lower, 0.72f);
+        }
+        motionDirection = direction;
         Apply();
     }
 

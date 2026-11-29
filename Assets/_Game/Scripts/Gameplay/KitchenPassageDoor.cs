@@ -12,20 +12,25 @@ public sealed class KitchenPassageDoor : MonoBehaviour
 
     private Quaternion closed;
     private float blackout;
+    private PrisonSfx doorSound;
+    private AudioClip opening;
+    private AudioClip closing;
 
     private void Awake()
     {
         useGUILayout = false;
         closed = leaf.localRotation;
+        doorSound = latch != null ? PrisonSfx.Bind(latch) : PrisonSfx.Create(transform, "Steel door sound");
+        opening = PrisonSfx.Load("SteelDoorOpen");
+        closing = PrisonSfx.Load("SteelDoorClose");
     }
 
     internal IEnumerator Leave(SideViewPlayer player)
     {
         player.SetDoorwayWalk(true);
-        var actor = player.transform;
         var motion = player.GetComponent<CellMotion>();
         motion.Face(1f);
-        yield return WalkTo(actor, approach.position, 1.8f);
+        yield return WalkTo(player, approach.position, 1.8f);
 
         motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Interact, .3f);
         for (float elapsed = 0f; elapsed < .26f; elapsed += Time.deltaTime)
@@ -34,7 +39,7 @@ public sealed class KitchenPassageDoor : MonoBehaviour
             yield return null;
         }
         motion.SetHandTarget(handle.position, 1f);
-        PlayLatch();
+        doorSound.Play(opening, 0.57f);
         motion.PlayLibraryGesture(CellAnimationLibrary.Motion.Push, .68f);
         for (float elapsed = 0f; elapsed < .68f; elapsed += Time.deltaTime)
         {
@@ -45,7 +50,7 @@ public sealed class KitchenPassageDoor : MonoBehaviour
         }
         SetOpen(1f);
         motion.EndAction();
-        yield return WalkTo(actor, inside.position, 1.85f);
+        yield return WalkTo(player, inside.position, 1.85f);
     }
 
     internal IEnumerator FadeOut()
@@ -61,36 +66,36 @@ public sealed class KitchenPassageDoor : MonoBehaviour
     {
         player.SetDoorwayWalk(true);
         player.GetComponent<CellMotion>().Face(1f);
-        var actor = player.transform;
         Vector3 start = inside.position;
         Vector3 end = approach.position;
         // Clear the jamb before curving onto the kitchen's side-view walking lane.
         Vector3 corner = new Vector3(start.x, end.y, end.z);
-        actor.SetPositionAndRotation(start, Heading(corner - start));
+        player.PlaceInDoorway(start, Heading(corner - start));
         SetOpen(1f);
         bool ownFade = GameManager.Instance == null;
         blackout = ownFade ? 1f : 0f;
         float duration = (Vector3.Distance(start, corner) + Vector3.Distance(corner, end)) / 2.3f;
         for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
         {
-            float t = elapsed / duration;
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / duration);
             Vector3 a = Vector3.Lerp(start, corner, t);
             Vector3 b = Vector3.Lerp(corner, end, t);
-            actor.SetPositionAndRotation(Vector3.Lerp(a, b, t), Heading(b - a));
+            player.PlaceInDoorway(Vector3.Lerp(a, b, t), Heading(b - a), stepping: true);
             SetOpen(1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.61f, .97f, t)));
             if (ownFade) blackout = 1f - Mathf.Clamp01(elapsed / .24f);
             yield return null;
         }
         SetOpen(0f);
-        PlayLatch();
+        doorSound.Play(closing, 0.55f);
         blackout = 0f;
-        actor.SetPositionAndRotation(end, Quaternion.identity);
+        player.PlaceInDoorway(end, Quaternion.identity);
         Physics.SyncTransforms();
         player.SetDoorwayWalk(false);
     }
 
-    private static IEnumerator WalkTo(Transform actor, Vector3 destination, float speed)
+    private static IEnumerator WalkTo(SideViewPlayer player, Vector3 destination, float speed)
     {
+        Transform actor = player.transform;
         Vector3 start = actor.position;
         Vector3 delta = destination - start;
         float duration = delta.magnitude / speed;
@@ -98,11 +103,11 @@ public sealed class KitchenPassageDoor : MonoBehaviour
         for (float elapsed = 0f; elapsed < duration; elapsed += Time.deltaTime)
         {
             float t = Mathf.SmoothStep(0f, 1f, elapsed / duration);
-            actor.SetPositionAndRotation(Vector3.Lerp(start, destination, t),
-                Quaternion.RotateTowards(actor.rotation, turn, 285f * Time.deltaTime));
+            player.PlaceInDoorway(Vector3.Lerp(start, destination, t),
+                Quaternion.RotateTowards(actor.rotation, turn, 285f * Time.deltaTime), stepping: true);
             yield return null;
         }
-        actor.SetPositionAndRotation(destination, turn);
+        player.PlaceInDoorway(destination, turn);
     }
 
     private static Quaternion Heading(Vector3 direction)
@@ -113,13 +118,6 @@ public sealed class KitchenPassageDoor : MonoBehaviour
     private void SetOpen(float amount)
     {
         leaf.localRotation = closed * Quaternion.Euler(0f, inwardAngle * amount, 0f);
-    }
-
-    private void PlayLatch()
-    {
-        var audio = AudioManager.Instance;
-        if (latch != null && (audio == null || !audio.IsMuted))
-            latch.PlayOneShot(latch.clip, audio != null ? audio.SfxVolume : 1f);
     }
 
     private void OnGUI()

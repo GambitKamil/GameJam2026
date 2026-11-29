@@ -24,6 +24,7 @@ public sealed class PassageEscape : MonoBehaviour
     [SerializeField] private float closeRange = 2.4f;
 
     private CellMotion motion;
+    private PrisonerAnimatorBridge prisoner;
     private Rigidbody body;
     private Transform view;
     private Vector3 start;
@@ -44,6 +45,10 @@ public sealed class PassageEscape : MonoBehaviour
     private GUIStyle caption;
     private GUIStyle warning;
     private float holdOffset;
+    private PrisonAmbience ambience;
+    private PrisonSfx riserSound;
+    private AudioClip detectionRiser;
+    private bool riserTriggered;
     private readonly GUIContent content = new GUIContent();
 
     private float Grip => cart.HalfLength + 0.34f;
@@ -52,11 +57,19 @@ public sealed class PassageEscape : MonoBehaviour
     {
         useGUILayout = false;
         motion = player.GetComponent<CellMotion>();
+        prisoner = player.GetComponentInChildren<PrisonerAnimatorBridge>();
         body = player.GetComponent<Rigidbody>();
         if (Camera.main != null) view = Camera.main.transform;
         start = checkpoint = body.position;
         checkpointCart = cart.X;
         cart.IgnorePlayer(player.GetComponent<Collider>());
+    }
+
+    private void Start()
+    {
+        ambience = PrisonAmbience.Play(transform, ventilationLevel: 0.42f, tensionLevel: 0.28f);
+        riserSound = PrisonSfx.Create(transform, "Detection riser");
+        detectionRiser = PrisonSfx.Load("DetectionRiser");
     }
 
     private void Update()
@@ -100,6 +113,7 @@ public sealed class PassageEscape : MonoBehaviour
         if (body.position.x >= exit.position.x)
         {
             exposure = 0f;
+            ResetRiser();
             if (meter != null) meter.Level = 0f;
             if (vignette != null) vignette.Level = 0f;
             Release();
@@ -170,8 +184,29 @@ public sealed class PassageEscape : MonoBehaviour
 
         if (meter != null) meter.Level = exposure;
         if (vignette != null) vignette.Level = exposure;
-        if (exposure >= 1f) Fail("Spotted");
+        UpdateRiser();
+        if (exposure >= 1f) Fail("Spotted", caught: true);
         else if (body.position.y < -0.15f) Fail("Watch your footing");
+    }
+
+    private void UpdateRiser()
+    {
+        if (exposure <= 0f)
+            ResetRiser();
+        else if (!riserTriggered && exposure > DetectionMeter.ShowThreshold)
+        {
+            riserTriggered = true;
+            riserSound.Play(detectionRiser, 0.80f);
+        }
+    }
+
+    private void ResetRiser()
+    {
+        if (!riserTriggered)
+            return;
+
+        riserSound.Stop();
+        riserTriggered = false;
     }
 
     private void FixedUpdate()
@@ -181,6 +216,9 @@ public sealed class PassageEscape : MonoBehaviour
         // The cart sets the pace and stops at the ends of its track.
         Vector3 velocity = body.linearVelocity;
         velocity.x = Mathf.Clamp(velocity.x, -pushSpeed, pushSpeed);
+        float nextOffset = Mathf.MoveTowards(holdOffset, Grip, Time.fixedDeltaTime * 1.9f);
+        velocity.x += side * (holdOffset - nextOffset) / Time.fixedDeltaTime;
+        holdOffset = nextOffset;
         // Stop by velocity, not by moving the interpolated body, so the push never jitters at an end.
         float lo = cart.MinX - side * holdOffset;
         float hi = cart.MaxX - side * holdOffset;
@@ -193,7 +231,13 @@ public sealed class PassageEscape : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (holding) cart.MoveTo(player.transform.position.x + side * holdOffset);
+        if (!holding) return;
+        cart.MoveTo(player.transform.position.x + side * holdOffset);
+        if (prisoner != null)
+        {
+            cart.HandTargets(side, out Vector3 left, out Vector3 right);
+            prisoner.SetPropGrips(left, right);
+        }
     }
 
     private void ToggleCart()
@@ -209,6 +253,7 @@ public sealed class PassageEscape : MonoBehaviour
         holdOffset = Mathf.Abs(cart.X - body.position.x);
         cart.ResetTo(cart.X);
         holding = everHeld = true;
+        player.AllowDirectionTurn = false;
         motion.Face(side);
         motion.SetHandTarget(cart.Handle(side), 1f);
     }
@@ -225,17 +270,25 @@ public sealed class PassageEscape : MonoBehaviour
     {
         if (!holding) return;
         holding = false;
+        player.AllowDirectionTurn = true;
+        prisoner?.ClearPropGrips();
         motion.EndAction();
     }
 
-    private void Fail(string reason)
+    private void Fail(string reason, bool caught = false)
     {
         Release();
         Freeze(true);
         lostTime = 1.1f;
         if (meter != null) meter.Spotted();
-        if (AudioManager.Instance != null) AudioManager.Instance.Play(AudioIds.Detected);
-        Note(reason + "   /   Back to checkpoint", lostTime);
+        if (caught)
+            ambience.DuckTension(true);
+        else
+            ResetRiser();
+        Note(reason, lostTime);
+        // GAME OVER and the level starts again from its beginning; no mid-level checkpoint restore.
+        lostTime = float.PositiveInfinity;
+        GameOverScreen.Show();
     }
 
     private void Restore()
@@ -243,6 +296,8 @@ public sealed class PassageEscape : MonoBehaviour
         escaped = false;
         lostTime = exposure = noteTime = 0f;
         heardCooldown = 0.5f;
+        ResetRiser();
+        ambience.DuckTension(false);
         if (meter != null) meter.Level = 0f;
         if (vignette != null) vignette.Level = 0f;
         if (view != null) view.position += Vector3.right * (checkpoint.x - body.position.x);

@@ -42,6 +42,9 @@ public sealed class ElevatorController : MonoBehaviour
 
     [Header("Sound")]
     [SerializeField] private AudioSource motor;
+    [Tooltip("Motor hum while powered and waiting / while the platform rides.")]
+    [SerializeField, Range(0f, 1f)] private float idleVolume = 0.05f;
+    [SerializeField, Range(0f, 1f)] private float rideVolume = 0.16f;
     [SerializeField] private AudioSource panel;
 
     public State Current { get; private set; }
@@ -86,7 +89,7 @@ public sealed class ElevatorController : MonoBehaviour
         if (motor != null && on)
         {
             motor.pitch = 0.5f;
-            motor.volume = 0.12f;
+            motor.volume = idleVolume;
             if (!motor.isPlaying) motor.Play();
         }
         else if (motor != null)
@@ -100,7 +103,7 @@ public sealed class ElevatorController : MonoBehaviour
         {
             // No power: a dead clunk and a short red flash on the launch panel.
             deniedFlash = 0.6f;
-            Play(VentilationAudio.Cue.Buzzer, 0.5f, 0.7f);
+            Play(VentilationAudio.Cue.Buzzer, 0.5f, 0.4f);
             return;
         }
         Current = State.Countdown;
@@ -119,7 +122,7 @@ public sealed class ElevatorController : MonoBehaviour
             if (second != lastBeep)
             {
                 lastBeep = second;
-                Play(VentilationAudio.Cue.Beep, second <= 1 ? 1.25f : 1f, 0.8f);
+                Play(VentilationAudio.Cue.Beep, second <= 1 ? 1.25f : 1f, 0.5f);
             }
             countdown -= Time.deltaTime;
             yield return null;
@@ -130,7 +133,7 @@ public sealed class ElevatorController : MonoBehaviour
             ride = StartCoroutine(Ride());
         else
         {
-            Play(VentilationAudio.Cue.Buzzer, 1f, 0.9f);
+            Play(VentilationAudio.Cue.Buzzer, 1f, 0.5f);
             Current = State.Powered;
             powerLever.Locked = false;
             launchLever.Locked = false;
@@ -161,7 +164,7 @@ public sealed class ElevatorController : MonoBehaviour
         if (motor != null)
         {
             motor.pitch = 0.75f;
-            motor.volume = 0.45f;
+            motor.volume = rideVolume;
             if (!motor.isPlaying) motor.Play();
         }
 
@@ -246,7 +249,7 @@ public sealed class ElevatorController : MonoBehaviour
             if (powered)
             {
                 motor.pitch = 0.5f;
-                motor.volume = 0.12f;
+                motor.volume = idleVolume;
                 if (!motor.isPlaying) motor.Play();
             }
             else motor.Stop();

@@ -102,7 +102,7 @@ public sealed partial class CellMotion
                 Quaternion.Slerp(seatedRotation, Quaternion.identity, t),
                 Quaternion.Slerp(seatedRotation, plantedRotation, farProgress), Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.75f, t)));
         });
-        footsteps.PlayOneShot(boot, 0.24f);
+        footsteps.PlayNext(stepClips, ref nextStep, 0.30f);
 
         Quaternion midTurn = Quaternion.Euler(0f, 28f, 0f);
         yield return MoveWake(0.34f, t =>

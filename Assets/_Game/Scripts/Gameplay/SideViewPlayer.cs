@@ -12,6 +12,19 @@ public sealed class SideViewPlayer : MonoBehaviour
     [Tooltip("Space take-off speed in m/s. 0 = no jumping, so Space stays free for scene actions.")]
     [SerializeField, Min(0f)] private float jumpSpeed;
 
+    [Tooltip("The first opposite direction press faces the camera. A fresh direction press completes the turn.")]
+    [SerializeField] private bool turnThroughCamera = true;
+
+    internal const float CameraTurnSeconds = 0.5f;
+    internal bool FacingCamera { get; private set; }
+    internal bool FinishingDirectionTurn => Time.time < directionTurnUntil && !FacingCamera;
+    internal bool DirectionTurnActive => FacingCamera || FinishingDirectionTurn;
+    internal bool AllowDirectionTurn { get; set; } = true;
+    private bool hasPrisonerModel;
+    private int heldDirection;
+    private int queuedTurnDirection;
+    private float directionTurnUntil;
+
     private readonly RaycastHit[] supportHits = new RaycastHit[12];
     private Rigidbody body;
     private CapsuleCollider capsule;
@@ -24,6 +37,7 @@ public sealed class SideViewPlayer : MonoBehaviour
     internal bool JumpAllowed { get; set; } = true;
     internal float MoveInput => moveInput;
     internal float WalkSpeed => walkSpeed;
+    internal float DoorwayWalkSpeed { get; private set; }
 
     internal static bool CanReadInput
     {
@@ -38,6 +52,7 @@ public sealed class SideViewPlayer : MonoBehaviour
     {
         body = GetComponent<Rigidbody>();
         cellMotion = GetComponent<CellMotion>();
+        hasPrisonerModel = GetComponentInChildren<PrisonerAnimatorBridge>() != null;
         if (cellMotion != null)
         {
             capsule = GetComponent<CapsuleCollider>();
@@ -50,16 +65,66 @@ public sealed class SideViewPlayer : MonoBehaviour
     private void Update()
     {
         bool canRead = CanReadInput;
-        moveInput = canRead ? Input.GetAxisRaw("Horizontal") : 0f;
         Crouching = cellMotion != null && canRead && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
         Running = canRead && runMultiplier > 1f && !Crouching &&
             (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
-        if (canRead && jumpSpeed > 0f && JumpAllowed && Input.GetKeyDown(KeyCode.Space))
+        float horizontal = canRead ? Input.GetAxisRaw("Horizontal") : 0f;
+        moveInput = turnThroughCamera && hasPrisonerModel && cellMotion != null
+            ? GateTurn(horizontal, canRead)
+            : horizontal;
+        if (canRead && !DirectionTurnActive && jumpSpeed > 0f && JumpAllowed && Input.GetKeyDown(KeyCode.Space))
             jumpQueued = true;
+    }
+
+    private float GateTurn(float horizontal, bool canRead)
+    {
+        int direction = horizontal > 0.5f ? 1 : horizontal < -0.5f ? -1 : 0;
+        bool pressed = direction != 0 && direction != heldDirection;
+        heldDirection = direction;
+        if (!canRead)
+            return 0f;
+        if (!AllowDirectionTurn || cellMotion.Busy || !IsGrounded || Crouching)
+        {
+            CancelDirectionTurn();
+            return horizontal;
+        }
+
+        if (FacingCamera)
+        {
+            if (pressed)
+                queuedTurnDirection = direction;
+            if (queuedTurnDirection != 0 && Time.time >= directionTurnUntil)
+            {
+                cellMotion.Face(queuedTurnDirection);
+                queuedTurnDirection = 0;
+                FacingCamera = false;
+                directionTurnUntil = Time.time + CameraTurnSeconds;
+            }
+            return 0f;
+        }
+
+        if (FinishingDirectionTurn)
+            return 0f;
+        if (pressed && direction != cellMotion.Facing)
+        {
+            FacingCamera = true;
+            directionTurnUntil = Time.time + CameraTurnSeconds;
+            return 0f;
+        }
+        return horizontal;
+    }
+
+    private void CancelDirectionTurn()
+    {
+        FacingCamera = false;
+        directionTurnUntil = 0f;
+        queuedTurnDirection = 0;
     }
 
     internal void SetDoorwayWalk(bool active)
     {
+        CancelDirectionTurn();
+        DoorwayWalkSpeed = 0f;
         moveInput = 0f;
         Crouching = false;
         Running = false;
@@ -67,13 +132,25 @@ public sealed class SideViewPlayer : MonoBehaviour
         if (active)
         {
             IsGrounded = true;
-            body.linearVelocity = Vector3.zero;
+            if (!body.isKinematic)
+                body.linearVelocity = Vector3.zero;
             body.interpolation = RigidbodyInterpolation.None;
         }
         body.isKinematic = active;
         if (!active)
             body.interpolation = RigidbodyInterpolation.Interpolate;
         enabled = !active;
+    }
+
+    internal void PlaceInDoorway(Vector3 position, Quaternion rotation, bool stepping = false)
+    {
+        // Door paths can turn into the depth of the scene while the Rigidbody is kinematic.
+        Vector3 displacement = position - transform.position;
+        displacement.y = 0f;
+        DoorwayWalkSpeed = stepping && Time.deltaTime > 0f ? displacement.magnitude / Time.deltaTime : 0f;
+        body.position = position;
+        body.rotation = rotation;
+        transform.SetPositionAndRotation(position, rotation);
     }
 
     private void FixedUpdate()

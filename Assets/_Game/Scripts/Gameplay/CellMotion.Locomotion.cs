@@ -59,7 +59,7 @@ public sealed partial class CellMotion
         float signedSpeed = dt > 0f && Mathf.Abs(displacement) < player.WalkSpeed * dt * 3f + 0.02f
             ? displacement / dt : 0f;
         motionVelocity = Mathf.Lerp(motionVelocity, signedSpeed, 1f - Mathf.Exp(-30f * dt));
-        if (!Busy && Mathf.Abs(motionVelocity) > 0.2f)
+        if (!Busy && !player.DirectionTurnActive && Mathf.Abs(motionVelocity) > 0.2f)
             Face(motionVelocity);
 
         float speed = Mathf.Abs(motionVelocity);
@@ -204,7 +204,7 @@ public sealed partial class CellMotion
         foot.SetContact(target, hit, figure.rotation);
         nextFoot = OtherFoot(foot);
         swingingFoot = null;
-        footsteps.PlayOneShot(boot, Mathf.Lerp(0.42f, 0.17f, crouchBlend));
+        footsteps.PlayNext(stepClips, ref nextStep, Mathf.Lerp(0.57f, 0.23f, crouchBlend));
     }
 
     private Vector3 RodLanding(Vector3 goal, float bootRadius)

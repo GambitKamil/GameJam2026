@@ -4,7 +4,24 @@ using UnityEngine;
 public sealed class KitchenGrade : MonoBehaviour
 {
     [SerializeField] private Shader grade;
+    [SerializeField, Range(0f, 1f)] private float cellDesaturation;
     private Material material;
+    private static readonly int WarmthId = Shader.PropertyToID("_Warmth");
+    private static readonly int UnderwaterId = Shader.PropertyToID("_Underwater");
+    private static readonly int SuffocationId = Shader.PropertyToID("_Suffocation");
+    private static readonly int CellDesaturationId = Shader.PropertyToID("_CellDesaturation");
+
+    // 0 = cold grade, 1 = warm kitchen grade. Driven by ZoneAtmosphere.
+    public float Warmth { get; set; }
+    // 0..1, driven by the sewer: head under water / running out of air.
+    public float Underwater { get; set; }
+    public float Suffocation { get; set; }
+
+    private void OnEnable()
+    {
+        if (cellDesaturation > 0f)
+            GetComponent<Camera>().depthTextureMode |= DepthTextureMode.Depth;
+    }
 
     private void OnRenderImage(RenderTexture source, RenderTexture destination)
     {
@@ -16,6 +33,10 @@ public sealed class KitchenGrade : MonoBehaviour
 
         if (material == null)
             material = new Material(grade) { hideFlags = HideFlags.HideAndDontSave };
+        material.SetFloat(WarmthId, Warmth);
+        material.SetFloat(UnderwaterId, Underwater);
+        material.SetFloat(SuffocationId, Suffocation);
+        material.SetFloat(CellDesaturationId, cellDesaturation);
         Graphics.Blit(source, destination, material);
     }
 

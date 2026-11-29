@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 // Drives the skinned Prisoner model from the existing CellMotion / SideViewPlayer state.
@@ -15,12 +16,16 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     static readonly int RunId = Animator.StringToHash("Run");
     static readonly int RunMulId = Animator.StringToHash("RunMul");
     static readonly int GroundedId = Animator.StringToHash("Grounded");
+    static readonly int ClimbUpId = Animator.StringToHash("ClimbUp");
+    static readonly int ClimbOntoId = Animator.StringToHash("ClimbOnto");
+    static readonly int JumpLandId = Animator.StringToHash("Jump_Land");
+    static readonly int WalkId = Animator.StringToHash("Walk");
 
     const float Fps = 30f;
     // WakeUp clip (model space, metres at scale 1): lying hips sit this far behind the root,
     // the lowest point of the lying body is this high, and the hero is standing at frame 112.
     const float WakeLyingDepth = 0.455f;
-    const float WakeLyingBottom = 0.424f;
+    const float WakeLyingBottom = 0.49f;
     const float WakeStandFrame = 112f;
     const float WakeFrames = 120f;
 
@@ -52,6 +57,10 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     private Transform rodSocketLeft;
     private Vector3 baseLocalPosition;
     private float yaw = 90f;
+    private float turnFrom;
+    private float turnTo = float.NaN;
+    private float turnStarted;
+    private bool cameraTurn;
 
     private bool inAction;
     private float actionEnds;
@@ -60,6 +69,12 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     private bool wakePlaying;
     private float wakeStart;
     private float wakeRate = 1f;
+    private Mesh wakeContactMesh;
+    private SkinnedMeshRenderer wakeBody;
+    private readonly List<Vector3> wakeVertices = new();
+    private float wakeClearance;
+    private Transform aimShoulder;
+    private Transform rightWrist;
     private string heldState;
 
     // Blender-staged action (LiftGate, JumpIntoBasket): the model stands where the Blender rig stood.
@@ -71,8 +86,184 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     private float stagedCarryOffset;
     private System.Action stagedDone;
 
+    // Scripted override (sewer: swimming, valve, ladder). The caller owns the state, its playback and the
+    // model's local pose until EndOverride; the bridge only keeps the legacy figure hidden.
+    private bool overridden;
+    private string overrideState;
+    private bool overrideLoop;
+    private Quaternion overrideRotation = Quaternion.identity;
+    private Vector3 overrideOffset;
+    private bool anchorHips;
+    private Vector3 hipsAnchor;
+    private Transform hipsBone;
+    private Vector3 leftGrip, rightGrip;
+    private float leftGripWeight, rightGripWeight;
+    private bool ledgeGrips;
+    private Transform leftUpperArm, leftForearm, rightForearm;
+    private Vector3 propLeftGrip, propRightGrip;
+    private bool grippingProp;
+    private float propLeftWeight, propRightWeight;
+    private Quaternion? propRightRotation;
+    private Transform leftWrist;
+    private bool clampFeet;
+    private bool pinFeet;
+    public bool Overridden => overridden;
+
+    // Override states whose clip lifts the body (Jump_Start / Jump_Air / ClimbUp): keep the lowest foot on
+    // the player's feet so the scripted path decides the height, not the clip.
+    // pin: also lift a dangling lowest foot up to the player's feet (when he is over a crate top).
+    public void ClampFeet(bool on, bool pin = false)
+    {
+        clampFeet = on;
+        pinFeet = on && pin;
+    }
+
+    // World offset of the model while a held action plays (leaning into a low crate from the capsule's edge).
+    private Vector3 heldOffset;
+    public void SetHeldOffset(Vector3 offset) => heldOffset = offset;
+
+    // Playback rate of a held looping action (PushCart while moving a crate; negative plays it backwards).
+    public void SetHeldRate(float rate)
+    {
+        if (heldState != null)
+            animator.SetFloat(ActionMulId, rate);
+    }
+
+    // Clips with baked height (Jump_Air, ClimbUp) float or sink in the water: pin the hips to a point
+    // relative to the player (local, default = the player's centre) instead of the feet.
+    public void AnchorHips(bool on, Vector3 localPoint = default)
+    {
+        anchorHips = on;
+        hipsAnchor = localPoint;
+    }
+
+    // Cross-fades into a state and holds it. loop: restart the clip when it ends (for one-shot clips).
+    // startAt: normalized time the target state starts from (scrubbed states keep their blend this way).
+    public void BeginOverride(string state, float rate = 1f, bool loop = false, float blend = 0.2f, float startAt = 0f)
+    {
+        if (!Has(state))
+            return;
+        if (staged)
+            return;
+        wakePlaying = false;
+        heldState = null;
+        overridden = true;
+        inAction = true;
+        overrideLoop = loop;
+        animator.SetFloat(ActionMulId, rate);
+        if (overrideState != state)
+        {
+            // A new state starts clean: callers set hips / feet handling again after BeginOverride.
+            anchorHips = false;
+            clampFeet = pinFeet = false;
+            leftGripWeight = rightGripWeight = 0f;
+            ledgeGrips = false;
+            if (startAt > 0f)
+            {
+                float from = Mathf.Max(0.05f, animator.GetCurrentAnimatorStateInfo(0).length);
+                animator.CrossFade(Animator.StringToHash(state), blend / from, 0, startAt);
+            }
+            else
+                animator.CrossFadeInFixedTime(state, blend);
+        }
+        overrideState = state;
+    }
+
+    public void SetOverrideGrips(Vector3 left, float leftWeight, Vector3 right, float rightWeight)
+    {
+        leftGrip = left;
+        rightGrip = right;
+        leftGripWeight = leftWeight;
+        rightGripWeight = rightWeight;
+    }
+
+    internal void SetLedgeGrips(Vector3 left, Vector3 right, float weight)
+    {
+        ledgeGrips = true;
+        SetOverrideGrips(left, weight, right, weight);
+    }
+
+    public void SetPropGrips(Vector3 left, Vector3 right, float leftWeight = 1f, float rightWeight = 1f,
+        Quaternion? rightRotation = null)
+    {
+        propLeftGrip = left;
+        propRightGrip = right;
+        propLeftWeight = leftWeight;
+        propRightWeight = rightWeight;
+        propRightRotation = rightRotation;
+        grippingProp = true;
+    }
+
+    public void ClearPropGrips() => grippingProp = false;
+
+    public void SetOverrideRate(float rate)
+    {
+        animator.SetFloat(ActionMulId, rate);
+        animator.SetFloat(RunMulId, rate);
+        animator.SetFloat(WalkMulId, rate);
+    }
+
+    // Scrub the held state by hand (rate 0): normalized time 0..1.
+    public void ScrubOverride(float normalizedTime, bool finishBlend = false)
+    {
+        if (!overridden || overrideState == null)
+            return;
+        animator.SetFloat(ActionMulId, 0f);
+        // Still blending in: hold the target where the cross-fade started it instead of cutting the blend.
+        // A second climb can interrupt the return to idle while this same clip is
+        // still active. Once the reach blend ends, start sampling the new climb.
+        if (animator.IsInTransition(0) && !finishBlend)
+            return;
+        animator.Play(overrideState, 0, Mathf.Clamp01(normalizedTime));
+    }
+
+    // Model pose relative to the player: yaw +1 faces +X; pitch tilts the body in the side-view plane
+    // around the player's centre (degrees, positive leans the head forward).
+    public void SetOverridePose(int facing, float pitch, Vector3 offset = default)
+    {
+        yaw = facing >= 0 ? 90f : 270f;
+        Quaternion lean = Quaternion.Euler(0f, 0f, facing >= 0 ? -pitch : pitch);
+        overrideRotation = lean * Quaternion.Euler(0f, yaw, 0f);
+        overrideOffset = lean * baseLocalPosition + offset;
+    }
+
+    // Any local rotation (e.g. yaw 0 = back to the camera on a ladder), feet offset applied through it.
+    public void SetOverrideRotation(Quaternion localRotation, Vector3 offset = default)
+    {
+        overrideRotation = localRotation;
+        overrideOffset = baseLocalPosition + offset;
+    }
+
+    public void EndOverride(string next = "Idle")
+    {
+        if (!overridden)
+            return;
+        overridden = false;
+        anchorHips = false;
+        clampFeet = false;
+        pinFeet = false;
+        leftGripWeight = rightGripWeight = 0f;
+        ledgeGrips = false;
+        overrideState = null;
+        inAction = false;
+        transform.localPosition = baseLocalPosition;
+        transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        animator.SetFloat(ActionMulId, 1f);
+        if (Has(next))
+            animator.CrossFadeInFixedTime(next, 0.2f);
+    }
+
     public Transform BreadSocket => breadSocket;
     public Transform KeySocket => keySocket;
+    internal Quaternion RightWristRotation => rightWrist.rotation;
+    internal Vector3 GripPoint(bool left) => (left ? rodSocketLeft : rodSocketRight).position;
+    internal Vector3 LeftWristForGrip(Vector3 grip) => grip - (rodSocketLeft.position - leftWrist.position);
+    internal Vector3 KeyWristForGrip(Vector3 grip) => keySocket != null
+        ? grip - (keySocket.position - rightWrist.position)
+        : WristForGrip(grip);
+    internal Vector3 WristForGrip(Vector3 grip) => rightWrist != null && rodSocketRight != null
+        ? grip - (rodSocketRight.position - rightWrist.position)
+        : grip;
     public bool InAction => inAction;
     public bool Staged => staged;
     // World point under the model's feet in its normal place.
@@ -94,7 +285,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         stagedCarry = carryPlayer;
         stagedCarryOffset = float.NaN;
         stagedDone = done;
-        stagedEnds = Time.time + ClipFrames(state) / Fps;
+        stagedEnds = Time.time + Frames(state) / Fps;
         inAction = true;
         animator.SetFloat(ActionMulId, 1f);
         animator.Play(state, 0, 0f);
@@ -107,8 +298,28 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     {
         if (wakePlaying || staged || heldState != null)
             return;
-        float frames = ClipFrames(state);
+        float frames = Frames(state);
         StartAction(state, 0f, frames, seconds > 0f ? seconds : frames / Fps);
+    }
+
+    // Play the part of a prop interaction that fits the live scene. The interaction owns its end.
+    public void PlayActionSegment(string state, float endFrame, float seconds)
+    {
+        if (wakePlaying || staged || overridden || heldState != null || !Has(state))
+            return;
+        StartAction(state, 0f, endFrame, seconds);
+        actionEnds = float.PositiveInfinity;
+    }
+
+    public void FinishActionSegment()
+    {
+        if (!float.IsPositiveInfinity(actionEnds))
+            return;
+        actionEnds = 0f;
+        inAction = false;
+        // Hold the last pose during the blend so the following frames of the source clip cannot play.
+        animator.SetFloat(ActionMulId, 0f);
+        animator.CrossFadeInFixedTime("Idle", actionBlend);
     }
 
     // Keeps a looping action (pushing a crate, hiding in the cart) until ReleaseAction.
@@ -143,6 +354,9 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
 
         Transform rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
         Transform leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+        rightWrist = rightHand;
+        leftWrist = leftHand;
+        aimShoulder = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
         if (rightHand != null)
         {
             breadSocket = rightHand.Find("Socket_Bread_R");
@@ -175,21 +389,48 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (motion == null)
             return;
 
-        float vx = body != null ? Mathf.Abs(body.linearVelocity.x) : 0f;
-        bool busy = motion.Busy;
+        float doorwaySpeed = player != null ? player.DoorwayWalkSpeed : 0f;
+        bool doorwayWalking = doorwaySpeed > 0f;
+        float vx = doorwayWalking ? doorwaySpeed : body != null ? Mathf.Abs(body.linearVelocity.x) : 0f;
+        bool busy = motion.Busy && !doorwayWalking;
         animator.SetFloat(SpeedId, busy ? 0f : vx);
-        animator.SetFloat(WalkMulId, Mathf.Max(minimumPlaybackRate, vx / (walkClipSpeed * modelScale)));
+        float walkRate = vx / (walkClipSpeed * modelScale);
+        animator.SetFloat(WalkMulId, doorwayWalking ? walkRate : Mathf.Max(minimumPlaybackRate, walkRate));
         animator.SetFloat(SneakMulId, Mathf.Max(minimumPlaybackRate, vx / (sneakClipSpeed * modelScale)));
         animator.SetBool(CrouchId, !busy && player != null && player.Crouching);
         bool running = !busy && player != null && player.Running && vx > player.WalkSpeed * 1.1f;
         animator.SetBool(RunId, running);
         animator.SetFloat(RunMulId, Mathf.Max(minimumPlaybackRate, vx / (runClipSpeed * modelScale)));
-        animator.SetBool(GroundedId, busy || player == null || player.IsGrounded);
+        // While a script owns the pose, keep Grounded false so Jump_Air (it has a Grounded exit) is not left early.
+        animator.SetBool(GroundedId, !overridden && (busy || player == null || player.IsGrounded));
 
         if (staged)
             return;
+        if (overridden)
+        {
+            if (overrideLoop && overrideState != null)
+            {
+                AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
+                if (info.shortNameHash == Animator.StringToHash(overrideState) && info.normalizedTime >= 0.97f)
+                    animator.Play(overrideState, 0, 0f);
+            }
+            return;
+        }
         if (UpdateWakeUp())
             return;
+        if (doorwayWalking)
+        {
+            // A previous transition can also delay Walk, even though the path has already started.
+            if (inAction || (animator.GetCurrentAnimatorStateInfo(0).shortNameHash != WalkId &&
+                animator.GetNextAnimatorStateInfo(0).shortNameHash != WalkId))
+            {
+                inAction = false;
+                heldState = null;
+                animator.SetFloat(ActionMulId, 1f);
+                animator.CrossFadeInFixedTime(WalkId, 0.10f);
+            }
+            return;
+        }
         UpdateActions(busy);
     }
 
@@ -204,6 +445,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             if (!wakePlaying && Has("WakeUp"))
             {
                 wakePlaying = true;
+                wakeClearance = 0f;
                 wakeStart = Time.time;
                 wakeRate = WakeStandFrame / Fps / Mathf.Max(0.1f, motion.WakeSeconds);
                 animator.SetFloat(ActionMulId, wakeRate);
@@ -237,7 +479,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         else if (gestureStarted)
             StartGesture(motion.Gesture, motion.GestureDuration);
 
-        if (inAction && heldState == null && !busy && Time.time >= actionEnds)
+        if (inAction && heldState == null && !busy && (player == null || !player.FacingCamera) && Time.time >= actionEnds)
         {
             inAction = false;
             animator.SetFloat(ActionMulId, 1f);
@@ -272,7 +514,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (!Has(state))
             return;
 
-        float clipFrames = ClipFrames(state);
+        float clipFrames = Frames(state);
         float rate = (toFrame - fromFrame) / Fps / Mathf.Max(0.05f, seconds);
         animator.SetFloat(ActionMulId, rate);
         animator.CrossFadeInFixedTime(state, actionBlend, 0, fromFrame / Fps);
@@ -302,11 +544,36 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             case "PickUpKey": return 48f;
             case "PickUpRod": return 61f;
             case "ThrowBread": return 48f;
+            case "Fall_Start": return 18f;
+            case "Fall_Flail_Loop": return 28f;
+            case "Water_Tread_Loop": return 48f;
+            case "TurnValve_Water": return 178f;
+            case "ClimbLadder_Loop": return 40f;
+            case "Water_Plunge": return 60f;
+            case "Swim_Up_Loop": return 36f;
+            case "Surface_Gasp": return 45f;
+            case "Turn_ToCamera":
+            case "Turn_ToCamera_M":
+            case "Turn_FromCamera":
+            case "Turn_FromCamera_M": return 20f;
             default: return 30f;
         }
     }
 
     private bool Has(string state) => animator.HasState(0, Animator.StringToHash(state));
+    public bool HasState(string state) => animator != null && Has(state);
+
+    // Known clip lengths first; newer clips (Water_ClimbOut, JumpOutOfBasket, ColdShiver_Loop...) are measured.
+    private float Frames(string state)
+    {
+        float frames = ClipFrames(state);
+        if (frames != 30f || animator.runtimeAnimatorController == null)
+            return frames;
+        foreach (AnimationClip clip in animator.runtimeAnimatorController.animationClips)
+            if (clip != null && clip.name == state)
+                return clip.length * Fps;
+        return frames;
+    }
 
     private void LateUpdate()
     {
@@ -329,6 +596,14 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (showLegacy)
             return;
 
+        if (overridden)
+        {
+            ApplyOverridePose();
+            if (ledgeGrips && leftGripWeight > 0f)
+                PlantLedgeHands();
+            return;
+        }
+
         if (wakePlaying)
         {
             transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
@@ -336,10 +611,11 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             return;
         }
 
-        // Turn through the camera side (yaw 180) instead of flipping the scale, so left stays left.
-        float target = motion.Facing > 0 ? 90f : 270f;
-        yaw = Mathf.MoveTowards(yaw, target, turnDegreesPerSecond * Time.deltaTime);
+        UpdateFacing();
         transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        KeepFeetOnPlayer();
+        if (heldState != null && heldOffset != Vector3.zero)
+            transform.position += heldOffset;
 
         if (rodSocketRight == null)
             return;
@@ -358,7 +634,170 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         // Plain carrying is purely visual in CellEscape; hook and lift moves stay untouched while Busy.
         Transform rod = motion.CarriedRod;
         if (rod != null && motion.CarryingRod && !motion.Busy && !motion.OccupiesHand)
+        {
+            rod.rotation = Quaternion.Euler(0f, 0f, motion.Facing > 0 ? 28f : 152f);
             rod.position = grip - rod.TransformVector(new Vector3(-0.27f, 0f, 0f));
+        }
+    }
+
+    private void UpdateFacing()
+    {
+        bool viaCamera = player != null && !motion.Busy && player.DirectionTurnActive;
+        bool facingCamera = viaCamera && player.FacingCamera;
+        float target = facingCamera ? 180f : motion.Facing > 0 ? 90f : 270f;
+        if (!Mathf.Approximately(target, turnTo) || (cameraTurn && !viaCamera))
+        {
+            ReleaseAction("FaceCamera_Idle");
+            cameraTurn = viaCamera;
+            turnFrom = yaw;
+            turnTo = target;
+            turnStarted = Time.time;
+            if (cameraTurn)
+            {
+                string clip = facingCamera ? "Turn_ToCamera" : "Turn_FromCamera";
+                if (Mathf.DeltaAngle(turnFrom, target) < 0f)
+                    clip += "_M";
+                StartAction(clip, 0f, 15f, SideViewPlayer.CameraTurnSeconds);
+                actionEnds = turnStarted + SideViewPlayer.CameraTurnSeconds;
+            }
+        }
+
+        if (cameraTurn)
+        {
+            float t = Mathf.InverseLerp(0.08f, SideViewPlayer.CameraTurnSeconds - 0.025f, Time.time - turnStarted);
+            yaw = Mathf.LerpAngle(turnFrom, turnTo, Mathf.SmoothStep(0f, 1f, t));
+            if (facingCamera && t >= 1f && Time.time >= actionEnds && heldState == null)
+                HoldAction("FaceCamera_Idle");
+        }
+        else
+        {
+            yaw = Mathf.MoveTowards(yaw, target, turnDegreesPerSecond * Time.deltaTime);
+        }
+    }
+
+    private void ApplyOverridePose()
+    {
+        transform.SetLocalPositionAndRotation(overrideOffset, overrideRotation);
+        if (clampFeet)
+        {
+            // These clips also travel forward in Blender (ClimbUp walks ~1 m onto the ledge). The script moves
+            // the player, so keep the hips over him along the facing direction, then put the feet down.
+            if (hipsBone == null)
+                hipsBone = animator.GetBoneTransform(HumanBodyBones.Hips);
+            if (hipsBone != null && transform.parent != null)
+            {
+                Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+                float along = Vector3.Dot(hipsBone.position - transform.position, forward);
+                transform.position -= forward * (along - Mathf.Clamp(along, -0.1f, 0.1f));
+            }
+            GroundLowestFoot();
+        }
+        if (!anchorHips || transform.parent == null)
+            return;
+        if (hipsBone == null)
+            hipsBone = animator.GetBoneTransform(HumanBodyBones.Hips);
+        if (hipsBone != null)
+            transform.position += transform.parent.TransformPoint(hipsAnchor) - hipsBone.position;
+    }
+
+    // The ledge pose strips out the clip's baked travel in LateUpdate. Solve the
+    // hands after that correction so the wrists stay on the ledge in world space.
+    private void PlantLedgeHands()
+    {
+        if (leftUpperArm == null)
+        {
+            leftUpperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            leftForearm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            rightForearm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+        }
+        PlantHand(leftUpperArm, leftForearm, leftWrist, rodSocketLeft, leftGrip, leftGripWeight);
+        PlantHand(aimShoulder, rightForearm, rightWrist, rodSocketRight, rightGrip, rightGripWeight);
+    }
+
+    private static void PlantHand(Transform upper, Transform elbow, Transform wrist, Transform palm, Vector3 contact, float weight)
+    {
+        if (upper == null || elbow == null || wrist == null)
+            return;
+
+        Vector3 shoulder = upper.position;
+        Vector3 upperSegment = elbow.position - shoulder;
+        Vector3 forearm = wrist.position - elbow.position;
+        float upperLength = upperSegment.magnitude;
+        float forearmLength = forearm.magnitude;
+        Vector3 handOffset = palm != null ? palm.position - wrist.position : Vector3.zero;
+        Vector3 reach = Vector3.Lerp(wrist.position, contact - handOffset, weight) - shoulder;
+        if (reach.sqrMagnitude < 0.000001f || Mathf.Min(upperLength, forearmLength) < 0.01f)
+            return;
+
+        Vector3 axis = reach.normalized;
+        float length = Mathf.Clamp(reach.magnitude, Mathf.Abs(upperLength - forearmLength) + 0.001f,
+            upperLength + forearmLength - 0.004f);
+        float along = (upperLength * upperLength + length * length - forearmLength * forearmLength) / (2f * length);
+        Vector3 bend = Vector3.ProjectOnPlane(upperSegment, axis);
+        if (bend.sqrMagnitude < 0.000001f)
+            bend = Vector3.ProjectOnPlane(Vector3.down, axis);
+        float elbowHeight = Mathf.Sqrt(Mathf.Max(0f, upperLength * upperLength - along * along));
+        Vector3 elbowTarget = axis * along + bend.normalized * elbowHeight;
+        Quaternion wristRotation = wrist.rotation;
+        upper.rotation = Quaternion.FromToRotation(upperSegment, elbowTarget) * upper.rotation;
+        elbow.rotation = Quaternion.FromToRotation(wrist.position - elbow.position,
+            shoulder + axis * length - elbow.position) * elbow.rotation;
+        wrist.rotation = wristRotation;
+    }
+
+    // ClimbUp and the jump clips carry their own rise from Blender (ClimbUp lifts the body ~1.5 m onto a
+    // ledge, Jump_Air ~0.7 m). Here the Rigidbody and the level scripts already lift the player, so that
+    // rise came on top: the model flew above the crates and into the freezer ceiling. While one of these
+    // states plays, the lowest foot is held where the player's feet are.
+    static readonly int[] RisingStates =
+    {
+        ClimbUpId, ClimbOntoId, Animator.StringToHash("Jump_Air"), Animator.StringToHash("Run_Jump_Air"),
+        Animator.StringToHash("Jump_Land"), Animator.StringToHash("Jump_Start"), Animator.StringToHash("Run_Jump_Start"),
+        Animator.StringToHash("Run_Jump_Land"),
+    };
+    private Transform leftFoot, rightFoot;
+    private float restAnkle = -1f;
+
+    private void KeepFeetOnPlayer()
+    {
+        transform.localPosition = baseLocalPosition;
+        if (leftFoot == null)
+        {
+            leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+            rightFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            if (leftFoot == null || rightFoot == null)
+                return;
+        }
+        float ankle = Mathf.Min(leftFoot.position.y, rightFoot.position.y) - transform.position.y;
+        AnimatorStateInfo now = animator.GetCurrentAnimatorStateInfo(0);
+        AnimatorStateInfo next = animator.GetNextAnimatorStateInfo(0);
+        bool rising = System.Array.IndexOf(RisingStates, now.shortNameHash) >= 0 ||
+                      (animator.IsInTransition(0) && System.Array.IndexOf(RisingStates, next.shortNameHash) >= 0);
+        // Ankle height of the standing pose, learnt while idling.
+        if (now.shortNameHash == Animator.StringToHash("Idle") && !animator.IsInTransition(0))
+            restAnkle = restAnkle < 0f ? ankle : Mathf.Lerp(restAnkle, ankle, Time.deltaTime * 4f);
+        float rest = restAnkle < 0f ? 0.11f * transform.lossyScale.y : restAnkle;
+        // Use the blended pose's current rise. A lingering correction would sink the feet
+        // through the floor as the animation hands control back to walking.
+        // While airborne / landing the lowest foot sits exactly on the capsule's sole (no dip into a crate top).
+        bool landing = now.shortNameHash == JumpLandId || (animator.IsInTransition(0) && next.shortNameHash == JumpLandId);
+        if (rising && (ankle > rest || landing))
+            transform.position -= Vector3.up * (ankle - rest);
+    }
+
+    private void GroundLowestFoot()
+    {
+        if (leftFoot == null)
+        {
+            leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+            rightFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            if (leftFoot == null || rightFoot == null)
+                return;
+        }
+        float ankle = Mathf.Min(leftFoot.position.y, rightFoot.position.y) - transform.position.y;
+        float rest = restAnkle < 0f ? 0.11f * transform.lossyScale.y : restAnkle;
+        if (ankle > rest || pinFeet)
+            transform.position -= Vector3.up * (ankle - rest);
     }
 
     private void UpdateStaged()
@@ -383,7 +822,8 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
                 stagedCarryOffset = body.position.x - hips.position.x;
             var p = new Vector3(hips.position.x + stagedCarryOffset, body.position.y, body.position.z);
             body.position = p;
-            body.linearVelocity = Vector3.zero;
+            if (!body.isKinematic)
+                body.linearVelocity = Vector3.zero;
             body.transform.position = p;
             transform.SetPositionAndRotation(stagedAnchor, facing);
         }
@@ -418,13 +858,50 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
 
         float frame = Mathf.Min(WakeFrames, (Time.time - wakeStart) * wakeRate * Fps);
         float lying = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(20f, 55f, frame));
+        float bedDepth = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(18f, 48f, frame));
         Bounds bed = mattress.bounds;
         Vector3 root = parent.TransformPoint(baseLocalPosition);
         // Facing the camera, "behind the hero" is world +Z.
         var lyingHips = new Vector3(root.x, root.y + WakeLyingBottom * modelScale, root.z + WakeLyingDepth * modelScale);
         var onMattress = new Vector3(bed.center.x, bed.max.y + 0.01f, bed.center.z);
         Vector3 offset = (onMattress - lyingHips) * lying;
+        offset.z = (onMattress.z - lyingHips.z) * bedDepth;
         transform.position = root + offset;
+        float clearance = frame < 55f ? MattressClearance(bed) : 0f;
+        wakeClearance = Mathf.Max(clearance, Mathf.MoveTowards(wakeClearance, 0f, Time.deltaTime * 1.4f));
+        transform.position += Vector3.up * wakeClearance;
+    }
+
+    private float MattressClearance(Bounds bed)
+    {
+        if (wakeBody == null)
+        {
+            foreach (var skin in GetComponentsInChildren<SkinnedMeshRenderer>())
+                if (skin.sharedMesh != null && (wakeBody == null || skin.sharedMesh.vertexCount > wakeBody.sharedMesh.vertexCount))
+                    wakeBody = skin;
+            if (wakeBody == null)
+                return 0f;
+            wakeContactMesh = new Mesh { name = "Wake-up mattress contact" };
+        }
+        wakeBody.BakeMesh(wakeContactMesh);
+        wakeContactMesh.GetVertices(wakeVertices);
+        float up = 0f;
+        Matrix4x4 toWorld = wakeBody.localToWorldMatrix;
+        foreach (Vector3 vertex in wakeVertices)
+        {
+            Vector3 point = toWorld.MultiplyPoint3x4(vertex);
+            if (point.x < bed.min.x || point.x > bed.max.x || point.z > bed.max.z)
+                continue;
+            float edge = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(bed.min.z - 0.12f, bed.min.z, point.z));
+            up = Mathf.Max(up, (bed.max.y + 0.008f - point.y) * edge);
+        }
+        return up;
+    }
+
+    private void OnDestroy()
+    {
+        if (wakeContactMesh != null)
+            Destroy(wakeContactMesh);
     }
 
     private void OnAnimatorIK(int layerIndex)
@@ -432,11 +909,56 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (motion == null)
             return;
 
-        float weight = motion.WakingUp || staged ? 0f : motion.HandTargetWeight;
+        animator.SetIKRotationWeight(AvatarIKGoal.RightHand, 0f);
+        if (!staged && !overridden && (IsClimbState(animator.GetCurrentAnimatorStateInfo(0)) ||
+            IsClimbState(animator.GetNextAnimatorStateInfo(0))))
+        {
+            // ClimbUp has travel baked into the pose. The freezer moves the capsule along its
+            // own path, so keep the pose over the capsule before solving the hands on the ledge.
+            Vector3 pose = animator.bodyPosition;
+            Vector3 forward = transform.forward;
+            float along = Vector3.Dot(pose - transform.position, forward);
+            animator.bodyPosition = pose - forward * (along - Mathf.Clamp(along, -0.08f, 0.08f));
+        }
+
+        if (overridden && !ledgeGrips && (leftGripWeight > 0f || rightGripWeight > 0f))
+        {
+            animator.SetIKPositionWeight(AvatarIKGoal.LeftHand, leftGripWeight);
+            animator.SetIKPositionWeight(AvatarIKGoal.RightHand, rightGripWeight);
+            animator.SetIKPosition(AvatarIKGoal.LeftHand, leftGrip);
+            animator.SetIKPosition(AvatarIKGoal.RightHand, rightGrip);
+            return;
+        }
+
+        bool usePropGrip = grippingProp && !motion.WakingUp && !staged && !overridden;
+        animator.SetIKPositionWeight(AvatarIKGoal.LeftHand, usePropGrip ? propLeftWeight : 0f);
+        if (usePropGrip)
+        {
+            animator.SetIKPositionWeight(AvatarIKGoal.RightHand, propRightWeight);
+            animator.SetIKPosition(AvatarIKGoal.LeftHand, propLeftGrip);
+            animator.SetIKPosition(AvatarIKGoal.RightHand, propRightGrip);
+            if (propRightRotation.HasValue)
+            {
+                animator.SetIKRotationWeight(AvatarIKGoal.RightHand, propRightWeight);
+                animator.SetIKRotation(AvatarIKGoal.RightHand, propRightRotation.Value);
+            }
+            return;
+        }
+
+        float weight = motion.WakingUp || staged || overridden ? 0f : motion.HandTargetWeight;
+        if (weight <= 0f && !staged && !overridden && !motion.WakingUp && motion.AimWeight > 0f && aimShoulder != null)
+        {
+            animator.SetIKPositionWeight(AvatarIKGoal.RightHand, motion.AimWeight);
+            animator.SetIKPosition(AvatarIKGoal.RightHand, aimShoulder.position + motion.AimDirection * (0.59f * modelScale));
+            return;
+        }
         animator.SetIKPositionWeight(AvatarIKGoal.RightHand, weight);
         if (weight > 0f)
             animator.SetIKPosition(AvatarIKGoal.RightHand, motion.HandTarget);
     }
+
+    private static bool IsClimbState(AnimatorStateInfo state) =>
+        state.shortNameHash == ClimbUpId || state.shortNameHash == ClimbOntoId;
 
     // Two-hand hold: the rod pivot sits in the right fist and its +Z axis points to the left fist.
     public void PlaceRod(Transform rod)
