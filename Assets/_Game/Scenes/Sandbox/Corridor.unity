@@ -16231,7 +16231,7 @@ MonoBehaviour:
   streakLength: 3.5
   occluders:
     serializedVersion: 2
-    m_Bits: 4294967291
+    m_Bits: 51
 --- !u!1 &190608841
 GameObject:
   m_ObjectHideFlags: 0
