@@ -11,6 +11,10 @@ public sealed class SideViewPlayer : MonoBehaviour
     [SerializeField, Min(1f)] private float runMultiplier = 1f;
     [Tooltip("Space take-off speed in m/s. 0 = no jumping, so Space stays free for scene actions.")]
     [SerializeField, Min(0f)] private float jumpSpeed;
+    [Tooltip("Reversing takes two presses: the first turns him to face the camera, the second completes the turn.")]
+    [SerializeField] private bool turnThroughCamera = true;
+    [Tooltip("After the second press he finishes turning before he walks.")]
+    [SerializeField, Min(0f)] private float turnOutSeconds = 0.32f;
 
     private readonly RaycastHit[] supportHits = new RaycastHit[12];
     private Rigidbody body;
@@ -24,6 +28,10 @@ public sealed class SideViewPlayer : MonoBehaviour
     internal bool JumpAllowed { get; set; } = true;
     internal float MoveInput => moveInput;
     internal float WalkSpeed => walkSpeed;
+    // Facing the camera halfway through a turn; the next direction press decides where he goes.
+    internal bool FacingCamera { get; private set; }
+    private int heldDirection;
+    private float turnOutUntil;
 
     internal static bool CanReadInput
     {
@@ -51,6 +59,8 @@ public sealed class SideViewPlayer : MonoBehaviour
     {
         bool canRead = CanReadInput;
         moveInput = canRead ? Input.GetAxisRaw("Horizontal") : 0f;
+        if (turnThroughCamera && cellMotion != null)
+            moveInput = GateTurn(moveInput);
         Crouching = cellMotion != null && canRead && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
         Running = canRead && runMultiplier > 1f && !Crouching &&
             (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
@@ -58,8 +68,40 @@ public sealed class SideViewPlayer : MonoBehaviour
             jumpQueued = true;
     }
 
+    // One press of the opposite direction turns him to the camera and he stays there; a fresh press of
+    // either direction finishes the turn that way. Holding the key after the first press does nothing.
+    private float GateTurn(float raw)
+    {
+        int direction = raw > 0.5f ? 1 : raw < -0.5f ? -1 : 0;
+        bool pressed = direction != 0 && direction != heldDirection;
+        heldDirection = direction;
+        if (cellMotion.Busy || !IsGrounded)
+        {
+            FacingCamera = false;
+            return raw;
+        }
+        if (FacingCamera)
+        {
+            if (!pressed)
+                return 0f;
+            FacingCamera = false;
+            cellMotion.Face(direction);
+            turnOutUntil = Time.time + turnOutSeconds;
+            return 0f;
+        }
+        if (Time.time < turnOutUntil)
+            return 0f;
+        if (pressed && direction != cellMotion.Facing && !Crouching)
+        {
+            FacingCamera = true;
+            return 0f;
+        }
+        return raw;
+    }
+
     internal void SetDoorwayWalk(bool active)
     {
+        FacingCamera = false;
         moveInput = 0f;
         Crouching = false;
         Running = false;

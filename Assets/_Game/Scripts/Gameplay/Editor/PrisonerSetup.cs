@@ -19,7 +19,7 @@ public static class PrisonerSetup
     const string ModelObjectName = "Prisoner Model";
 
     static readonly HashSet<string> LoopingClips = new HashSet<string>
-        { "Idle", "Walk", "CrouchIdle", "SneakWalk", "PullRod", "PushCart",
+        { "Idle", "Walk", "CrouchIdle", "SneakWalk", "PullRod", "PushCart", "FaceCamera_Idle",
           "Run_Loop", "Crouch_Walk", "HideInBasket_Idle", "ColdShiver_Loop", "PushCrate", "Jump_Air", "Run_Jump_Air",
           "Fall_Flail_Loop", "Water_Tread_Loop", "ClimbLadder_Loop", "Swim_Up_Loop" };
 
@@ -33,7 +33,8 @@ public static class PrisonerSetup
     // so the hands land on the prop placed by those offsets.
     static readonly HashSet<string> OriginalRootClips = new HashSet<string>
         { "WakeUp", "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water", "ClimbLadder_Loop",
-          "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp", "Water_ClimbOut", "PullLever_TwoHands" };
+          "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp", "Water_ClimbOut", "PullLever_TwoHands",
+          "Turn_ToCamera", "FaceCamera_Idle", "Turn_FromCamera" };
 
     [MenuItem("Tools/Prisoner/Setup")]
     public static void Setup()
@@ -471,9 +472,12 @@ public static class PrisonerSetup
         // CellMotion's gestures and back to Idle when the action is over.
         for (int i = 0; i < ActionStates.Length; i++)
         {
-            AnimatorState action = State(machine, ActionStates[i], new Vector3(800f, i * 70f), "ActionMul");
+            // "<Clip>_M": the same clip mirrored (the turn clips are authored as a turn to his right).
+            string clipName = ActionStates[i].EndsWith("_M") ? ActionStates[i].Substring(0, ActionStates[i].Length - 2) : ActionStates[i];
+            AnimatorState action = State(machine, clipName, new Vector3(800f, i * 70f), "ActionMul");
+            action.name = ActionStates[i];
             // The clip lies on its left side; mirrored, the head rests on the bunk's pillow end.
-            action.mirror = ActionStates[i] == "WakeUp";
+            action.mirror = ActionStates[i] == "WakeUp" || ActionStates[i].EndsWith("_M");
             // The climb-out and the lever throw end with the feet planted on a deck: Foot IK pins them there.
             action.iKOnFeet = ActionStates[i] == "Water_ClimbOut" || ActionStates[i] == "PullLever_TwoHands";
         }
@@ -485,7 +489,8 @@ public static class PrisonerSetup
         "LiftGate", "PullFloorLever", "PullLeverOverhead", "ClimbUp", "JumpIntoBasket", "HideInBasket_Idle",
         "PushCrate", "ColdReaction", "PickUpKey", "PickUpRod", "ThrowBread",
         "Fall_Start", "Fall_Flail_Loop", "Water_Tread_Loop", "TurnValve_Water", "ClimbLadder_Loop",
-        "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp", "Water_ClimbOut", "PullLever_TwoHands" };
+        "Water_Plunge", "Swim_Up_Loop", "Surface_Gasp", "Water_ClimbOut", "PullLever_TwoHands",
+        "Turn_ToCamera", "Turn_ToCamera_M", "FaceCamera_Idle", "Turn_FromCamera", "Turn_FromCamera_M" };
 
     [MenuItem("Tools/Prisoner/Rebuild Animator Controller")]
     public static void RebuildController()

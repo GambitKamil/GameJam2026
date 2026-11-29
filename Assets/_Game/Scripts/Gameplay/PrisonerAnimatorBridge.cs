@@ -275,6 +275,8 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             case "Water_Plunge": return 60f;
             case "Swim_Up_Loop": return 36f;
             case "Surface_Gasp": return 45f;
+            case "Turn_ToCamera": case "Turn_ToCamera_M": case "Turn_FromCamera": case "Turn_FromCamera_M": return 20f;
+            case "FaceCamera_Idle": return 120f;
             default: return 30f;
         }
     }
@@ -304,8 +306,22 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         }
 
         // Turn through the camera side (yaw 180) instead of flipping the scale, so left stays left.
-        float target = motion.Facing > 0 ? 90f : 270f;
-        yaw = Mathf.MoveTowards(yaw, target, turnDegreesPerSecond * Time.deltaTime);
+        // A two-press turn stops facing the camera (180) and plays the Blender turn clips while it eases round.
+        bool facingCamera = player != null && player.FacingCamera;
+        float target = facingCamera ? 180f : motion.Facing > 0 ? 90f : 270f;
+        if (!Mathf.Approximately(target, turnTo))
+            BeginTurn(target, facingCamera);
+        if (cameraTurn)
+        {
+            float k = Mathf.Clamp01((Time.time - turnStart) / CameraTurnSeconds);
+            yaw = Mathf.LerpAngle(turnFrom, turnTo, k * k * (3f - 2f * k));
+            if (k >= 1f) cameraTurn = false;
+        }
+        // Once he faces the camera he stays there, breathing and looking at us, until the next press.
+        if (facingCamera && !cameraTurn && heldState == null && Time.time >= actionEnds - 0.05f)
+            HoldAction("FaceCamera_Idle");
+        else
+            yaw = Mathf.MoveTowards(yaw, target, turnDegreesPerSecond * Time.deltaTime);
         transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
 
         if (rodSocketRight == null)
@@ -326,6 +342,31 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         Transform rod = motion.CarriedRod;
         if (rod != null && motion.CarryingRod && !motion.Busy && !motion.OccupiesHand)
             rod.position = grip - rod.TransformVector(new Vector3(-0.27f, 0f, 0f));
+    }
+
+    // Turn_ToCamera / Turn_FromCamera are authored as a turn to his right (yaw +90); left turns use the
+    // mirrored states. The body turns between frames 3 and 15 of the 20-frame clips.
+    const float CameraTurnSeconds = 0.40f, CameraTurnDelay = 0.10f;
+    private float turnFrom, turnTo = float.NaN, turnStart;
+    private bool cameraTurn;
+
+    private void BeginTurn(float target, bool toCamera)
+    {
+        bool viaCamera = toCamera || Mathf.Approximately(yaw, 180f) || (cameraTurn && Mathf.Approximately(turnTo, 180f));
+        float from = yaw;
+        turnTo = target;
+        if (!viaCamera || float.IsNaN(from))
+            return;
+        cameraTurn = true;
+        turnFrom = from;
+        turnStart = Time.time + CameraTurnDelay;
+        bool right = Mathf.DeltaAngle(from, target) > 0f;
+        string clip = toCamera ? "Turn_ToCamera" : "Turn_FromCamera";
+        if (heldState == "FaceCamera_Idle")
+            ReleaseAction("FaceCamera_Idle");
+        if (wakePlaying)
+            return;
+        StartAction(right ? clip : clip + "_M", 0f, 20f, 20f / Fps);
     }
 
     // The WakeUp clip assumes a 0.45 m bed right behind the standing point. Slide the lying part of
