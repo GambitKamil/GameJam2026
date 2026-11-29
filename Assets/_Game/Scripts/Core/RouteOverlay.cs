@@ -5,7 +5,7 @@ using UnityEngine.UI;
 using UnityEngine.Video;
 
 [RequireComponent(typeof(GameManager))]
-public sealed class RouteOverlay : MonoBehaviour
+public sealed partial class RouteOverlay : MonoBehaviour
 {
     [SerializeField]
     private bool showTemporaryInterface = true;
@@ -23,7 +23,8 @@ public sealed class RouteOverlay : MonoBehaviour
     private MenuMedia menuMedia;
     private RectTransform intro;
     private RectTransform finish;
-    private UnityEngine.UI.Text progress;
+    private Button start;
+    private Button introBack;
     private UnityEngine.UI.Button skip;
     private UnityEngine.UI.Text introStatus;
     private UnityEngine.UI.Image fade;
@@ -46,13 +47,14 @@ public sealed class RouteOverlay : MonoBehaviour
         var scaler = canvasObject.GetComponent<UnityEngine.UI.CanvasScaler>();
         scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1280f, 720f);
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
 
         if (showTemporaryInterface)
         {
             BuildTemporaryInterface((RectTransform)canvas.transform);
             game.StateChanged += UpdatePanels;
-            game.ProgressChanged += UpdateProgress;
+            game.ProgressChanged += UpdateLevelHud;
+            game.LevelCompleted += ShowLevelCompletion;
             UpdatePanels(game.State);
         }
 
@@ -69,7 +71,8 @@ public sealed class RouteOverlay : MonoBehaviour
         }
 
         game.StateChanged -= UpdatePanels;
-        game.ProgressChanged -= UpdateProgress;
+        game.ProgressChanged -= UpdateLevelHud;
+        game.LevelCompleted -= ShowLevelCompletion;
         game.FadeChanged -= UpdateFade;
     }
 
@@ -82,27 +85,18 @@ public sealed class RouteOverlay : MonoBehaviour
 
         menu = CreateFill("Menu", root, Color.clear).rectTransform;
         CreateLabel(menu, "Game Jam 2026", 54, 105, 660, 76);
-        menuMedia.BindButton(CreateButton(menu, "Start Game", 0), game.StartGame);
+        start = CreateButton(menu, "Start Game", 0);
+        menuMedia.BindButton(start, game.StartGame);
 
         intro = CreateFill("Intro", root, Color.clear).rectTransform;
         CreateLabel(intro, "Intro", 54, 105, 660, 76);
         introStatus = CreateLabel(intro, "", 24, 38, 680, 48);
         skip = CreateButton(intro, "Skip Intro", -38);
         menuMedia.BindButton(skip, game.SkipIntro);
-        menuMedia.BindButton(CreateButton(intro, "Back to Menu", -112), game.ReturnToMenu);
+        introBack = CreateButton(intro, "Back to Menu", -112);
+        menuMedia.BindButton(introBack, game.ReturnToMenu);
 
-        finish = CreateFill("Finish", root, Color.black).rectTransform;
-        CreateLabel(finish, "To be continued", 54, 132, 760, 80);
-        progress = CreateLabel(root, "", 28, 0, 260, 52);
-        progress.rectTransform.anchorMin = progress.rectTransform.anchorMax = new Vector2(0f, 1f);
-        progress.rectTransform.pivot = new Vector2(0f, 1f);
-        progress.rectTransform.anchoredPosition = new Vector2(24f, -20f);
-        progress.alignment = TextAnchor.MiddleLeft;
-        progress.color = Color.white;
-        var shadow = progress.gameObject.AddComponent<UnityEngine.UI.Shadow>();
-        shadow.effectColor = Color.black;
-        shadow.effectDistance = new Vector2(2f, -2f);
-        CreateButton(finish, "Back to Menu", -12, game.ReturnToMenu);
+        BuildLevelInterface(root);
     }
 
     private void BuildMenuBackdrop()
@@ -151,8 +145,9 @@ public sealed class RouteOverlay : MonoBehaviour
         menu.gameObject.SetActive(state == GameState.Menu);
         intro.gameObject.SetActive(state == GameState.Intro);
         finish.gameObject.SetActive(state == GameState.Finished);
-        progress.gameObject.SetActive(game.CurrentLevelIndex >= 0 && state != GameState.Menu &&
-            state != GameState.Intro);
+        gameplayHud.gameObject.SetActive(state == GameState.Playing);
+        if (state != GameState.Playing)
+            controlGuide.gameObject.SetActive(false);
 
         if (state == GameState.Intro)
         {
@@ -161,17 +156,20 @@ public sealed class RouteOverlay : MonoBehaviour
             introStatus.text = firstLevelAvailable ? "Intro video pending" : "Levels are not connected yet";
         }
 
-        if ((state == GameState.Menu || state == GameState.Intro || state == GameState.Finished) &&
-            EventSystem.current == null)
+        Button focus = state switch
         {
-            new GameObject("Route Event System", typeof(EventSystem), typeof(StandaloneInputModule));
-        }
-    }
+            GameState.Menu => start,
+            GameState.Intro => skip.interactable ? skip : introBack,
+            GameState.Finished => finishBack,
+            _ => null
+        };
 
-    private void UpdateProgress(int level, int total, string sceneName)
-    {
-        progress.text = $"{level}/{total} {sceneName}";
-        progress.gameObject.SetActive(true);
+        if (focus != null)
+        {
+            if (EventSystem.current == null)
+                new GameObject("Route Event System", typeof(EventSystem), typeof(StandaloneInputModule));
+            focus.Select();
+        }
     }
 
     private void UpdateFade(float opacity)

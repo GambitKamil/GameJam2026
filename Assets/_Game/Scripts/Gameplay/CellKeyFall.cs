@@ -18,6 +18,7 @@ internal sealed class CellKeyFall : MonoBehaviour
     private float wallLimit;
 
     public bool HitFloor { get; private set; }
+    public float ImpactHeight => supportHeight;
 
     public Rigidbody Begin(float bounce, Vector3 spin, Renderer wallFace)
     {

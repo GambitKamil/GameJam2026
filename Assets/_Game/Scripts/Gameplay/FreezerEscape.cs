@@ -21,6 +21,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
     [SerializeField] private Light leverLight;
     [SerializeField] private Transform cookArm;
     [SerializeField] private ParticleSystem breath;
+    [SerializeField] private ParticleSystem doorwayVapour;
     [SerializeField] private AudioSource kitchenSound;
     [SerializeField] private AudioSource freezerSound;
     [SerializeField] private AudioSource mechanismSound;
@@ -145,6 +146,8 @@ public sealed partial class FreezerEscape : MonoBehaviour
         {
             phase = Phase.Trapped;
             mechanismSound.Play();
+            if (doorwayVapour != null)
+                doorwayVapour.Play();
             Show("Door locked   /   Find the emergency release", 2.5f);
         }
 

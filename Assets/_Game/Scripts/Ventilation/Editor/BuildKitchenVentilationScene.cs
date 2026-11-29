@@ -143,7 +143,7 @@ public static class BuildKitchenVentilationScene
             Link(burst, "lights", shaftLights);
         Link(shaftLights, "buzz", Source(audioRoot, "Lamp buzz", null, true, 0.16f));
         Link(shaftLights, "flicker", Source(audioRoot, "Lamp flicker", null, false, 0.5f));
-        BuildWallDevices(Group("Wall devices", null), kit);
+        BuildWallDevices(Group("Wall devices", null), kit, shaftLights, audioRoot);
 
         // Steady practical lights that are not on the shaft circuit.
         Point(shell, "Freezer spill", new Vector3(-4.2f, 2.2f, 0.6f), new Color(0.55f, 0.68f, 0.86f), 0.5f, 3.2f);
@@ -651,20 +651,20 @@ public static class BuildKitchenVentilationScene
         return mouth.transform;
     }
 
-    private static void AddSparks(Transform bulb, FlickeringLightController lights, Kit k, Transform audioRoot)
+    private static void AddSparks(Transform outlet, FlickeringLightController lights, Material sparkMaterial, Transform audioRoot)
     {
         var ps = new GameObject("Sparks").AddComponent<ParticleSystem>();
-        ps.transform.SetParent(bulb.parent, false);
-        ps.transform.localPosition = bulb.localPosition + new Vector3(0f, -0.05f, 0f);
+        ps.transform.SetParent(outlet.parent, false);
+        ps.transform.localPosition = outlet.localPosition + new Vector3(0f, -0.035f, -0.11f);
         ps.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var main = ps.main;
         main.playOnAwake = false;
         main.loop = false;
         main.duration = 0.5f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.9f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 3.2f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.06f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.24f, 0.55f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.72f, 1.75f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.043f, 0.071f);
         main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.9f, 0.65f), new Color(1f, 0.62f, 0.25f));
         main.gravityModifier = 1.1f;
         main.maxParticles = 40;
@@ -685,8 +685,8 @@ public static class BuildKitchenVentilationScene
         collision.enabled = true;
         collision.type = ParticleSystemCollisionType.Planes;
         var floor = new GameObject("Spark floor").transform;
-        floor.SetParent(bulb.parent, false);
-        floor.position = new Vector3(bulb.position.x, FloorAt(bulb.position.x) + 0.01f, 0f);
+        floor.SetParent(outlet.parent, false);
+        floor.position = new Vector3(outlet.position.x, FloorAt(outlet.position.x) + 0.01f, 0f);
         collision.SetPlane(0, floor);
         collision.bounce = 0.3f;
         collision.dampen = 0.5f;
@@ -695,22 +695,22 @@ public static class BuildKitchenVentilationScene
         renderer.renderMode = ParticleSystemRenderMode.Stretch;
         renderer.velocityScale = 0.09f;
         renderer.lengthScale = 2f;
-        renderer.sharedMaterial = k.Spark;
+        renderer.sharedMaterial = sparkMaterial;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
 
-        var sparks = bulb.parent.gameObject.AddComponent<LampSparks>();
+        var sparks = outlet.parent.gameObject.AddComponent<LampSparks>();
         Link(sparks, "sparks", ps);
         Link(sparks, "lights", lights);
-        var crackle = Source(audioRoot, "Spark crackle", null, false, 0.35f);
-        crackle.transform.position = bulb.position;
+        var crackle = Source(audioRoot, "Spark crackle", null, false, 0.22f);
+        crackle.transform.position = outlet.position;
         crackle.spatialBlend = 0.55f;
         crackle.maxDistance = 16f;
         Link(sparks, "crackle", crackle);
     }
 
     // Sensors, fuse boxes, gauges and valves on the back wall. LEDs blink by emission only.
-    private static void BuildWallDevices(Transform root, Kit k)
+    private static void BuildWallDevices(Transform root, Kit k, FlickeringLightController lights, Transform audioRoot)
     {
         float wall = WallZ - 0.02f;
         var green = new List<Renderer>();
@@ -722,7 +722,9 @@ public static class BuildKitchenVentilationScene
             Box(b, "Fuse box body", Vector3.zero, new Vector3(0.42f, 0.56f, 0.16f), k.DarkSteel, false, true);
             Box(b, "Fuse box door seam", new Vector3(0f, 0f, -0.082f), new Vector3(0.38f, 0.004f, 0.004f), k.Dark, false, true);
             Box(b, "Fuse box latch", new Vector3(0.15f, 0.02f, -0.085f), new Vector3(0.03f, 0.07f, 0.02f), k.Iron, false, true);
-            Box(b, "Conduit cap", new Vector3(0f, 0.3f, 0f), new Vector3(0.08f, 0.05f, 0.08f), k.Iron, false, true);
+            var cap = Box(b, "Conduit cap", new Vector3(0f, 0.3f, 0f), new Vector3(0.08f, 0.05f, 0.08f), k.Iron, false, true);
+            if (Mathf.Approximately(x, 0.6f))
+                AddSparks(cap.transform, lights, k.Spark, audioRoot);
             Pipe(b, "Conduit", new Vector3(0f, 0.3f, 0f), new Vector3(0f, (x < RampEnd ? LowCeiling : HighCeiling) - FloorAt(x) - y, 0f), 0.022f, k.Iron, true);
             for (int i = 0; i < leds; i++)
             {
@@ -1233,7 +1235,9 @@ public static class BuildKitchenVentilationScene
             m = new Material(shader);
             AssetDatabase.CreateAsset(m, path);
         }
-        m.mainTexture = AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd");
+        var sparkTexture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/VFX/Kenney/trace_04.png");
+        m.mainTexture = sparkTexture != null ? sparkTexture :
+            AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd");
         if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", new Color(1f, 0.85f, 0.6f, 1f));
         EditorUtility.SetDirty(m);
         return m;

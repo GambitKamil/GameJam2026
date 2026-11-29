@@ -10,6 +10,7 @@ public sealed class PlateGate : MonoBehaviour
     [SerializeField] private BoxCollider blocker;
     [SerializeField] private Transform player;
     [SerializeField] private ServiceCart cart;
+    [SerializeField] private ParticleSystem closingDust;
     [SerializeField] private float plateHalfWidth = 0.85f;
     [SerializeField] private float treadDepth = 0.03f;
     [SerializeField] private float liftHeight = 2.35f;
@@ -86,6 +87,8 @@ public sealed class PlateGate : MonoBehaviour
         }
         motionDirection = direction;
         Apply();
+        if (direction < 0 && open == 0f && closingDust != null)
+            closingDust.Play();
     }
 
     private void Apply()

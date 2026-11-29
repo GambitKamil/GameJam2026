@@ -12,6 +12,8 @@ public sealed class CellEscape : MonoBehaviour
     [SerializeField] private Transform gate;
     [SerializeField] private Transform exit;
     [SerializeField] private AudioSource sound;
+    [SerializeField] private ParticleSystem keyImpact;
+    [SerializeField] private ParticleSystem waterRipples;
     [SerializeField] private Vector2 mouseStrideLength = new Vector2(0.14f, 0.22f);
     [SerializeField] private Vector2 mouseStepHeight = new Vector2(0.028f, 0.050f);
     [SerializeField, Min(0.01f)] private float mouseTurnTime = 0.10f;
@@ -85,7 +87,7 @@ public sealed class CellEscape : MonoBehaviour
     private void Start()
     {
         bread = FindFirstObjectByType<BreadSupply>();
-        PrisonAmbience.Play(transform, ventilationLevel: 0.26f, tensionLevel: 0.16f);
+        PrisonAmbience.Play(transform, ventilationLevel: 0.26f, tensionLevel: 0.16f, dripRipple: waterRipples);
     }
 
     public bool HitsKey(Vector3 from, Vector3 to)
@@ -194,6 +196,13 @@ public sealed class CellEscape : MonoBehaviour
             {
                 playedImpact = true;
                 effects.Play(keyDrop, 0.70f);
+                if (keyImpact != null)
+                {
+                    Vector3 impact = key.position;
+                    impact.y = fallingKey.ImpactHeight + 0.024f;
+                    keyImpact.transform.position = impact;
+                    keyImpact.Play();
+                }
                 StartCoroutine(GuardApproaches());
             }
 

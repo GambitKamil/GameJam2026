@@ -6,13 +6,15 @@ internal sealed class PrisonAmbience : MonoBehaviour
     private PrisonSfx drips;
     private PrisonSfx tension;
     private AudioClip[] drops;
+    private ParticleSystem dripRipple;
     private float nextDrip;
     private int nextDrop;
     private float tensionLevel;
     private float tensionGain = 1f;
     private bool ducked;
 
-    internal static PrisonAmbience Play(Transform owner, float ventilationLevel, float tensionLevel)
+    internal static PrisonAmbience Play(Transform owner, float ventilationLevel, float tensionLevel,
+        ParticleSystem dripRipple = null)
     {
         var ambience = owner.gameObject.AddComponent<PrisonAmbience>();
         var ventilation = PrisonSfx.Create(owner, "Prison ventilation");
@@ -24,6 +26,7 @@ internal sealed class PrisonAmbience : MonoBehaviour
 
         ambience.drips = PrisonSfx.Create(owner, "Water drips");
         ambience.drops = PrisonSfx.LoadAll("WaterDrops");
+        ambience.dripRipple = dripRipple;
         ambience.nextDrip = Random.Range(2.5f, 5f);
         return ambience;
     }
@@ -47,6 +50,8 @@ internal sealed class PrisonAmbience : MonoBehaviour
         if (nextDrip <= 0f && !ducked)
         {
             drips.PlayNext(drops, ref nextDrop, Random.Range(0.30f, 0.46f));
+            if (dripRipple != null)
+                dripRipple.Play();
             nextDrip = Random.Range(4.5f, 9f);
         }
     }

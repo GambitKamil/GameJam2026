@@ -6,6 +6,7 @@
 
 ## Design & UI
 
+- Particle Pack — Kenney (Kenney Vleugels) — https://kenney.nl/assets/particle-pack — CC0 1.0 — circle_04, circle_05, dirt_01, smoke_01, and trace_04, converted to alpha textures for the prison drips, key impact, gate dust, freezer vapour, and ventilation sparks in `Assets/_Game/VFX/`
 - Main and pause menu corridor loop — supplied by Ali as `Game_menu_video.mp4` — `Assets/_Game/UI/PauseMenu/`
 - Liberation Sans — TextMesh Pro Essential Resources — SIL Open Font License, included in `Assets/_Game/UI/TextMesh Pro/Fonts/` — pause menu
 

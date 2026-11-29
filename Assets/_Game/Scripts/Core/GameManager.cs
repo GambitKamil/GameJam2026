@@ -20,6 +20,7 @@ public sealed class GameManager : MonoBehaviour
     public const string CorridorScene = "Corridor";
     public const string KitchenScene = "Kitchen";
     public const string KitchenVentilationScene = "Kitchen_Ventilation";
+    internal const float LevelCompletionSeconds = 1.9f;
 
     public static GameManager Instance { get; private set; }
 
@@ -43,6 +44,8 @@ public sealed class GameManager : MonoBehaviour
     public bool IsInputEnabled => State == GameState.Playing;
     public bool IsRouteAvailable => LevelCount > 0 && Array.TrueForAll(levelSceneNames, IsSceneAvailable);
     public float FadeOpacity { get; private set; }
+    internal string NextLevelScene => CurrentLevelIndex >= 0 && CurrentLevelIndex + 1 < LevelCount
+        ? levelSceneNames[CurrentLevelIndex + 1] : null;
 
     private bool sceneChangeRequested;
 
@@ -125,23 +128,22 @@ public sealed class GameManager : MonoBehaviour
             return;
         }
 
-        int nextLevelIndex = CurrentLevelIndex + 1;
-        bool hasNextLevel = nextLevelIndex < LevelCount;
-        if (hasNextLevel && !CanLoadScene(levelSceneNames[nextLevelIndex]))
+        string nextScene = NextLevelScene;
+        if (CurrentLevelIndex + 1 < LevelCount && !CanLoadScene(nextScene))
         {
             return;
         }
 
         sceneChangeRequested = true;
+        StartCoroutine(CompleteLevel(nextScene));
+    }
+
+    private IEnumerator CompleteLevel(string nextScene)
+    {
+        SetState(GameState.Transitioning);
         LevelCompleted?.Invoke(SceneManager.GetActiveScene().name);
-
-        if (!hasNextLevel)
-        {
-            StartCoroutine(FinishRoute());
-            return;
-        }
-
-        StartCoroutine(LoadScene(levelSceneNames[nextLevelIndex]));
+        yield return new WaitForSecondsRealtime(LevelCompletionSeconds);
+        yield return nextScene == null ? FinishRoute() : LoadScene(nextScene);
     }
 
     public void ReportPlayerDetected()
@@ -256,7 +258,6 @@ public sealed class GameManager : MonoBehaviour
 
     private IEnumerator FinishRoute()
     {
-        SetState(GameState.Transitioning);
         yield return FadeTo(1f);
         Time.timeScale = 0f;
         SetState(GameState.Finished);

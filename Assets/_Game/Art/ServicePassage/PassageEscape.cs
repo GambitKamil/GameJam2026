@@ -15,6 +15,7 @@ public sealed class PassageEscape : MonoBehaviour
     [SerializeField] private KitchenPassageDoor kitchenDoor;
     [SerializeField] private DetectionMeter meter;
     [SerializeField] private DetectionVignette vignette;
+    [SerializeField] private ParticleSystem waterRipples;
     [SerializeField] private float pushSpeed = 2.2f;
     [SerializeField] private float noisySpeed = 1.75f;
     [SerializeField] private float hearing = 10f;
@@ -65,7 +66,7 @@ public sealed class PassageEscape : MonoBehaviour
 
     private void Start()
     {
-        ambience = PrisonAmbience.Play(transform, ventilationLevel: 0.42f, tensionLevel: 0.28f);
+        ambience = PrisonAmbience.Play(transform, ventilationLevel: 0.42f, tensionLevel: 0.28f, dripRipple: waterRipples);
         riserSound = PrisonSfx.Create(transform, "Detection riser");
         detectionRiser = PrisonSfx.Load("DetectionRiser");
     }
