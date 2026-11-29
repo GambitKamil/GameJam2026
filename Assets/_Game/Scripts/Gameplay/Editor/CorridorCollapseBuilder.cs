@@ -162,17 +162,15 @@ public static class CorridorCollapseBuilder
                 Box(shell, "Floor", new Vector3((a + b) / 2f, -0.2f, -0.55f), new Vector3(b - a, 0.4f, 2.3f), m.Concrete);
                 Box(shell, "Back strip", new Vector3((a + b) / 2f, -0.2f, 1.35f), new Vector3(b - a, 0.4f, 1.5f), m.FloorDark);
             });
-            Span(x, x1, PitStart - 0.5f, PitEnd + 0.5f, (a, b) =>
+            Span(x, x1, PitStart - 0.5f, PitEnd + 1.6f, (a, b) =>
                 Box(shell, "Ceiling", new Vector3((a + b) / 2f, 3.8f, 0.95f), new Vector3(b - a, 0.2f, 2.9f), m.StoneDark));
-            Span(x, x1, DoorX - 0.8f, DoorX + 0.8f, (a, b) =>
+            // The wall runs right up to both lips of the shaft (the shaft has its own walls) and around the door.
+            Span(x, x1, PitStart, PitEnd, (p0, p1) => Span(p0, p1, DoorX - 0.8f, DoorX + 0.8f, (a, b) =>
             {
-                if (b <= PitStart || a >= PitEnd)
-                {
-                    Box(shell, "Back wall", new Vector3((a + b) / 2f, 1.85f, 2.25f), new Vector3(b - a, 3.9f, 0.3f), m.Concrete);
-                    Box(shell, "Damp wainscot", new Vector3((a + b) / 2f, 0.6f, 2.075f), new Vector3(b - a, 1.2f, 0.05f), m.WetConcrete);
-                    Box(shell, "Kick plate", new Vector3((a + b) / 2f, 0.08f, 2.04f), new Vector3(b - a, 0.16f, 0.03f), m.Iron);
-                }
-            });
+                Box(shell, "Back wall", new Vector3((a + b) / 2f, 1.85f, 2.25f), new Vector3(b - a, 3.9f, 0.3f), m.Concrete);
+                Box(shell, "Damp wainscot", new Vector3((a + b) / 2f, 0.6f, 2.075f), new Vector3(b - a, 1.2f, 0.05f), m.WetConcrete);
+                Box(shell, "Kick plate", new Vector3((a + b) / 2f, 0.08f, 2.04f), new Vector3(b - a, 0.16f, 0.03f), m.Iron);
+            }));
         }
         // Walkable floor: one seamless collider per run (seams between pieces make the capsule hop).
         foreach (Vector2 run in new[] { new Vector2(Start - 0.6f, PitStart), new Vector2(PitEnd, End) })
@@ -247,7 +245,7 @@ public static class CorridorCollapseBuilder
             var seg = Pipe(pipes, "Steam main", cuts[i], cuts[i + 1], 3.22f, 1.55f, 0.2f, m.CastIron);
             if (Mathf.Approximately(cuts[i], 45.5f)) refs.burstPipe = seg; else refs.shaking.Add(seg);
         }
-        for (float x = PitEnd + 0.6f; x < End - 0.1f; x += 6f)
+        for (float x = PitEnd + 1.6f; x < End - 0.1f; x += 6f)
             refs.shaking.Add(Pipe(pipes, "Steam main", x, Mathf.Min(End, x + 6f), 3.22f, 1.55f, 0.2f, m.CastIron));
         for (float x = Start; x < End - 0.1f; x += 5f)
         {
@@ -300,7 +298,7 @@ public static class CorridorCollapseBuilder
         Transform beams = Group("Steel beams", root);
         for (float x = Start + 3f; x < End; x += 6f)
         {
-            if (x > PitStart - 0.4f && x < PitEnd + 0.4f) continue;
+            if (x > PitStart - 0.4f && x < PitEnd + 1.6f) continue;
             Box(beams, "Beam web", new Vector3(x, 3.52f, 0.75f), new Vector3(0.08f, 0.3f, 2.7f), m.Iron);
             Box(beams, "Beam flange", new Vector3(x, 3.38f, 0.75f), new Vector3(0.24f, 0.04f, 2.7f), m.Iron);
         }
@@ -513,12 +511,12 @@ public static class CorridorCollapseBuilder
     private static void BuildSigns(Transform root)
     {
         Transform s = Group("Signs", root);
-        Sign(s, "SERVICE DUCT  B-7", new Vector3(40.2f, 2.45f, WallZ - 0.02f), new Vector2(1.5f, 0.3f), m.Ivory, new Color(0.08f, 0.08f, 0.08f), 0.035f);
-        Sign(s, "AUTHORISED PERSONNEL ONLY", new Vector3(45.6f, 2.25f, WallZ - 0.02f), new Vector2(1.9f, 0.26f), m.SignPlate, Color.black, 0.028f);
+        Sign(s, "SERVICE DUCT  B-7", new Vector3(43.3f, 2.3f, WallZ - 0.02f), new Vector2(1.5f, 0.3f), m.Ivory, new Color(0.08f, 0.08f, 0.08f), 0.035f);
+        Sign(s, "AUTHORISED PERSONNEL ONLY", new Vector3(49.4f, 2.25f, WallZ - 0.02f), new Vector2(1.9f, 0.26f), m.SignPlate, Color.black, 0.028f);
         Sign(s, "DANGER\nHIGH PRESSURE STEAM", new Vector3(65.6f, 2.25f, WallZ - 0.02f), new Vector2(1.5f, 0.46f), m.SignPlate, Color.black, 0.034f);
         Sign(s, "MIND YOUR HEAD", new Vector3(86.4f, 2.4f, WallZ - 0.02f), new Vector2(1.3f, 0.26f), m.SignPlate, Color.black, 0.03f);
-        Sign(s, "KEEP CLEAR\nCABLE SHAFT", new Vector3(100.4f, 2.25f, WallZ - 0.02f), new Vector2(1.2f, 0.46f), m.SignPlate, Color.black, 0.032f);
-        Sign(s, "KITCHEN  >", new Vector3(117.8f, 2.5f, WallZ - 0.02f), new Vector2(1.2f, 0.3f), m.Ivory, new Color(0.08f, 0.08f, 0.08f), 0.04f);
+        Sign(s, "KEEP CLEAR\nCABLE SHAFT", new Vector3(98.9f, 2.25f, WallZ - 0.02f), new Vector2(1.2f, 0.46f), m.SignPlate, Color.black, 0.032f);
+        Sign(s, "KITCHEN  >", new Vector3(119.9f, 2.55f, WallZ - 0.02f), new Vector2(1.2f, 0.3f), m.Ivory, new Color(0.08f, 0.08f, 0.08f), 0.04f);
         Sign(s, "04", new Vector3(54f, 3.0f, WallZ - 0.02f), new Vector2(0.4f, 0.3f), m.Ivory, Color.black, 0.05f);
         Sign(s, "05", new Vector3(80f, 3.0f, WallZ - 0.02f), new Vector2(0.4f, 0.3f), m.Ivory, Color.black, 0.05f);
         // Hazard paint on both lips of the shaft.
@@ -558,9 +556,9 @@ public static class CorridorCollapseBuilder
         Box(s, "Shaft back low", new Vector3(mid, -7.6f, 2.25f), new Vector3(width, 9.2f, 0.3f), m.WetConcrete);
         Box(s, "Shaft back left", new Vector3(PitStart + 0.75f, 0.45f, 2.25f), new Vector3(1.5f, 6.9f, 0.3f), m.Concrete);
         Box(s, "Shaft back right", new Vector3(PitEnd - 0.75f, 0.45f, 2.25f), new Vector3(1.5f, 6.9f, 0.3f), m.Concrete);
-        Box(s, "Shaft back high", new Vector3(mid, 6.6f, 2.25f), new Vector3(width + 1f, 5.4f, 0.3f), m.Concrete);
+        Box(s, "Shaft back high", new Vector3(mid + 0.55f, 6.6f, 2.25f), new Vector3(width + 2.1f, 5.4f, 0.3f), m.Concrete);
         Box(s, "Broken ceiling left", new Vector3(PitStart - 0.25f, 3.95f, 0.95f), new Vector3(0.5f, 0.5f, 2.9f), m.StoneDark).transform.rotation = Quaternion.Euler(0f, 0f, 12f);
-        Box(s, "Broken ceiling right", new Vector3(PitEnd + 0.25f, 3.95f, 0.95f), new Vector3(0.5f, 0.5f, 2.9f), m.StoneDark).transform.rotation = Quaternion.Euler(0f, 0f, -10f);
+        Box(s, "Broken ceiling right", new Vector3(PitEnd + 1.35f, 3.95f, 0.95f), new Vector3(0.5f, 0.5f, 2.9f), m.StoneDark).transform.rotation = Quaternion.Euler(0f, 0f, -10f);
         // Plant room seen through the hole.
         Box(s, "Plant room left", new Vector3(PitStart + 1.4f, -1.5f, 6f), new Vector3(0.3f, 21f, 7.5f), m.WetConcrete);
         Box(s, "Plant room right", new Vector3(PitEnd - 1.4f, -1.5f, 6f), new Vector3(0.3f, 21f, 7.5f), m.WetConcrete);
@@ -1056,7 +1054,7 @@ public static class CorridorCollapseBuilder
         p.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
         var go = new GameObject(text.Replace("\n", " "));
         go.transform.SetParent(parent, false);
-        go.transform.position = center + Vector3.back * 0.016f;
+        go.transform.position = center + Vector3.back * 0.03f;
         var tm = go.AddComponent<TextMesh>();
         tm.text = text;
         tm.fontSize = 64;

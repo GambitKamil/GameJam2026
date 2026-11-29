@@ -18,7 +18,8 @@ public sealed class ChainSwing : MonoBehaviour
     [SerializeField] private float gravity = 9.81f;
     [Tooltip("Angular acceleration from A / D while the swing goes the same way, rad/s^2.")]
     [SerializeField] private float swingForce = 0.75f;
-    [SerializeField, Range(20f, 80f)] private float maxAngle = 62f;
+    [Tooltip("Higher than this and his body swings up into the landing room's ceiling.")]
+    [SerializeField, Range(20f, 80f)] private float maxAngle = 52f;
     [SerializeField, Range(0f, 1f)] private float damping = 0.08f;
     [SerializeField] private float grabRadius = 1.25f;
     [SerializeField] private float grabBuffer = 0.3f;
@@ -40,6 +41,10 @@ public sealed class ChainSwing : MonoBehaviour
     [SerializeField] private float nearEdgeX = 102f;
     [SerializeField] private float farEdgeX = 111f;
     [SerializeField] private float floorY = 0f;
+    [Tooltip("Highest the hero's centre may fly once over the landing room (its ceiling is at 3.7 m).")]
+    [SerializeField] private float landingCeilingCenterY = 2.5f;
+    [Tooltip("Where the landing room's ceiling starts, measured from the far edge.")]
+    [SerializeField] private float landingCeilingFrom = 1.5f;
 
     [Header("Scene")]
     [SerializeField] private SideViewPlayer player;
@@ -281,10 +286,18 @@ public sealed class ChainSwing : MonoBehaviour
         float g = -Physics.gravity.y;
         landX = p.x;
         float footY = floorY + CenterAboveFeet;
-        for (float t = 0f; t < 3f; t += 0.02f)
+        Vector3 q = p;
+        float vy = v.y;
+        const float step = 0.02f;
+        for (float t = 0f; t < 3f; t += step)
         {
-            Vector3 q = p + v * t + 0.5f * Physics.gravity * t * t;
-            float vy = v.y - g * t;
+            vy -= g * step;
+            q += new Vector3(v.x, vy, 0f) * step;
+            if (q.x > farEdgeX + landingCeilingFrom - 0.6f && q.y > landingCeilingCenterY)
+            {
+                q.y = landingCeilingCenterY;
+                vy = Mathf.Min(vy, 0f);
+            }
             bool overFar = q.x >= farEdgeX - ledgeReach;
             bool overNear = allowNearSide && q.x <= nearEdgeX + ledgeReach;
             if (vy < 0f && q.y <= footY + (overFar || overNear ? 0f : -10f))
@@ -320,6 +333,13 @@ public sealed class ChainSwing : MonoBehaviour
     private void WatchFlight()
     {
         Vector3 c = player.transform.position;
+        // Under the landing room's ceiling the arc flattens instead of passing through the slab.
+        if (!body.isKinematic && c.x > farEdgeX + landingCeilingFrom - 0.6f && c.y > landingCeilingCenterY)
+        {
+            Vector3 velocity = body.linearVelocity;
+            velocity.y = Mathf.Min(velocity.y, c.y > landingCeilingCenterY + 0.05f ? -1f : 0f);
+            body.linearVelocity = velocity;
+        }
         float vy = body.isKinematic ? 0f : body.linearVelocity.y;
         if (player.IsGrounded && Time.time > thrownAt + 0.2f)
         {
