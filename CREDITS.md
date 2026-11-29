@@ -40,6 +40,7 @@
 - Cave dripping water — mentos987 / Freesound — https://freesound.org/people/mentos987/sounds/818888/ — CC0 1.0 — Cell, Corridor, and menu background drips
 - Drone Loop (Fixed) — Fission9 / Freesound — https://freesound.org/people/Fission9/sounds/567220/ — CC0 1.0 — Cell and Corridor tension bed
 - Metallic Horror Riser FX — eldiariosonoro_ / Freesound — https://freesound.org/people/eldiariosonoro_/sounds/545798/ — CC0 1.0 — shortened for the Corridor detection meter
+- Facility Failure Alarm, Reverb — Fronbondi_Skegs / Pixabay — https://pixabay.com/sound-effects/technology-sfx-facility-failure-alarm-reverb-sound-effect-seamless-loop-478466/ — Pixabay Content License — remixed with relay clicks, corridor reflections and pauses for the collapse alarm
 - Electric Sparks — kev_durr / Freesound — https://freesound.org/people/kev_durr/sounds/396470/ — CC0 1.0 — lamp crackle in the menu background video
 - ratSqueak — Zabuhailo / Freesound — https://freesound.org/people/Zabuhailo/sounds/143125/ — CC0 1.0 — rat calls in the menu background video
 - AMBLM wind interior howling soft — LudwigMueller / Freesound — https://freesound.org/people/LudwigMueller/sounds/202518/ — CC0 1.0 — wind in the menu background video

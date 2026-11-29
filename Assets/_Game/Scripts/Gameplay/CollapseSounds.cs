@@ -1,11 +1,11 @@
 using UnityEngine;
 
 // Procedural sounds for the corridor collapse: no recorded set fits, so they are synthesised once at load.
-// Everything is mono at 22 kHz: creak, rumble, steam hiss, pipe burst, metal impacts, debris, sparks, siren.
+// Everything is mono at 22 kHz: creak, rumble, steam hiss, pipe burst, metal impacts, debris and sparks.
 internal static class CollapseSounds
 {
     private const int Rate = 22050;
-    private static AudioClip creak, rumble, hiss, burst, impact, heavyImpact, debris, sparks, siren, sputter;
+    private static AudioClip creak, rumble, hiss, burst, impact, heavyImpact, debris, sparks, sputter;
     private static AudioClip chainCreak, clink, land, glass, crack, breath, hum;
 
     internal static AudioClip ChainCreak => chainCreak != null ? chainCreak : chainCreak = Make("Chain creak", 0.9f, ChainCreakSample, 21);
@@ -24,8 +24,6 @@ internal static class CollapseSounds
     internal static AudioClip HeavyImpact => heavyImpact != null ? heavyImpact : heavyImpact = Make("Heavy impact", 2.6f, (t, r) => ImpactSample(t, r, 0.55f), 16);
     internal static AudioClip Debris => debris != null ? debris : debris = Make("Debris", 1.6f, DebrisSample, 17);
     internal static AudioClip Sparks => sparks != null ? sparks : sparks = Make("Sparks", 0.7f, SparkSample, 18);
-    // The playback loop starts with the horn. The silence at the end needs no crossfade.
-    internal static AudioClip Siren => siren != null ? siren : siren = Make("Emergency horn", 2.2f, SirenSample, 19);
     internal static AudioClip Sputter => sputter != null ? sputter : sputter = Make("Steam sputter", 0.8f, SputterSample, 20);
 
     private delegate float Sample(float t, System.Random random);
@@ -153,26 +151,6 @@ internal static class CollapseSounds
         float zap = (n - Low(ref Filters.a, n, 0.5f)) * Filters.d;
         float buzz = Mathf.Sign(Mathf.Sin(2f * Mathf.PI * 120f * t)) * 0.15f * Mathf.Exp(-t * 4f);
         return zap + buzz;
-    }
-
-    private static float SirenSample(float t, System.Random _)
-    {
-        // Two quiet reflections carry the horn into the corridor before the pause.
-        return HornPulse(t) + HornPulse(t - 0.057f) * 0.23f + HornPulse(t - 0.134f) * 0.1f;
-    }
-
-    private static float HornPulse(float t)
-    {
-        const float duration = 0.52f;
-        if (t < 0f || t >= duration) return 0f;
-
-        float attack = Mathf.SmoothStep(0f, 1f, t / 0.022f);
-        float release = Mathf.SmoothStep(0f, 1f, (duration - t) / 0.065f);
-        float phase = 2f * Mathf.PI * (535f * t - 0.27f * (1f - Mathf.Exp(-t * 34f)));
-        float tone = Mathf.Sin(phase) * 0.72f + Mathf.Sin(2f * phase + 0.3f) * 0.43f
-            + Mathf.Sin(3f * phase) * 0.21f + Mathf.Sin(5f * phase) * 0.08f;
-        float buzz = 0.91f + 0.09f * Mathf.Cos(2f * Mathf.PI * 100f * t);
-        return tone * buzz * attack * release;
     }
 
     private static float ChainCreakSample(float t, System.Random r)

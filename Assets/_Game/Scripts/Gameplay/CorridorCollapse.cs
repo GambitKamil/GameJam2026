@@ -339,7 +339,7 @@ public sealed class CorridorCollapse : MonoBehaviour
 
     private void StartChaseAudio()
     {
-        sirenSound.PlayLoop(CollapseSounds.Siren, 0.16f);
+        sirenSound.PlayLoop(PrisonSfx.Load("FacilityFailureAlarm"), 0.16f);
         AudioClip music = Resources.Load<AudioClip>("PauseMenu/TensionMusic");
         if (music != null) musicSound.PlayLoop(music, 0.35f);
         rumbleSound.PlayLoop(CollapseSounds.Rumble, 0.4f);
