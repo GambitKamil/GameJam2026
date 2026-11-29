@@ -194,6 +194,19 @@ public sealed class GameManager : MonoBehaviour
         SetState(paused ? GameState.Paused : GameState.Playing);
     }
 
+    // From the ending straight back into the first level.
+    public void StartAgain()
+    {
+        if (State != GameState.Finished || sceneChangeRequested || LevelCount == 0 || !CanLoadScene(levelSceneNames[0]))
+        {
+            return;
+        }
+
+        Time.timeScale = 1f;
+        sceneChangeRequested = true;
+        StartCoroutine(LoadScene(levelSceneNames[0]));
+    }
+
     public void ReturnToMenu()
     {
         if (State == GameState.Menu || State == GameState.Transitioning || sceneChangeRequested)

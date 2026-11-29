@@ -29,7 +29,6 @@ public sealed partial class RouteOverlay
     private TMP_Text completeNext;
     private float completionStarted;
     private int completedLevel;
-    private TMP_Text finishCount;
     private Button finishBack;
 
     // Scene captions ("SCENE 3 / 4", the section title, the objective, "Scene 3 Complete") break the mood;
@@ -74,12 +73,18 @@ public sealed partial class RouteOverlay
         completionSteps = MakeSteps(completionCard, new Rect(31f, 165f, 510f, 4f));
         completion.gameObject.SetActive(false);
 
-        finish = CreateFill("Finish", root, new Color32(9, 14, 19, 255)).rectTransform;
-        var end = CentrePanel("Route Summary", finish, 572f, 248f);
-        CreateHudLabel(end, "Result Title", new Rect(30f, 33f, 512f, 64f), 48, TitleText, true).text = "Route Complete";
-        finishCount = CreateHudLabel(end, "Completed Scenes", new Rect(32f, 101f, 510f, 31f), 21, SteelText);
-        finishBack = CreateButton(end, "Back to Menu", -67f);
-        menuMedia.BindButton(finishBack, game.ReturnToMenu);
+        // The ending, in the main menu's look over the same corridor backdrop.
+        finish = CreateFill("Finish", root, new Color(0f, 0f, 0f, 0.35f)).rectTransform;
+        MenuStyle.Emboss(CreateLabel(finish, "Congratulations!", 64, 150, 1000, 90), 5);
+        MenuStyle.Emboss(CreateLabel(finish, "You escaped.", 32, 82, 900, 50), 3);
+        var tbc = CreateLabel(finish, "To be continued...", 24, 30, 900, 40);
+        tbc.fontStyle = FontStyle.Italic;
+        tbc.color = new Color(0.86f, 0.76f, 0.58f, 0.9f);
+        tbc.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1.5f, -2f);
+        finishBack = CreateButton(finish, "Start Again", -62f);
+        menuMedia.BindButton(finishBack, game.StartAgain);
+        var finishMenu = CreateButton(finish, "Main Menu", -126f);
+        menuMedia.BindButton(finishMenu, game.ReturnToMenu);
     }
 
     private void Update()
@@ -120,7 +125,6 @@ public sealed partial class RouteOverlay
         completeTitle.text = $"Scene {completedLevel} Complete";
         string nextScene = game.NextLevelScene;
         completeNext.text = nextScene == null ? "All scenes complete" : $"Up next  /  {DescribeLevel(nextScene).Title}";
-        finishCount.text = $"{completedLevel} of {game.LevelCount} scenes complete";
         for (int i = 0; i < completionSteps.Length; i++)
             completionSteps[i].color = i < completedLevel - 1 ? GoalColor : EdgeColor;
 

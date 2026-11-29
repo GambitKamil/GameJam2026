@@ -135,7 +135,7 @@ public sealed partial class RouteOverlay : MonoBehaviour
         // Keep the corridor backdrop while the menu fades out into the first level (no flash of the empty Main scene).
         bool leavingMenu = state == GameState.Transitioning
             && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == GameManager.MainScene;
-        if (state == GameState.Menu || state == GameState.Intro || leavingMenu)
+        if (state == GameState.Menu || state == GameState.Intro || state == GameState.Finished || leavingMenu)
         {
             menuBackdrop.gameObject.SetActive(true);
             menuMedia.Show();
