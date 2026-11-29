@@ -21,6 +21,7 @@ public sealed class SideViewPlayer : MonoBehaviour
     public bool Crouching { get; private set; }
     internal bool IsGrounded { get; private set; }
     internal bool Running { get; private set; }
+    internal bool DoorwayWalking { get; private set; }
     internal bool JumpAllowed { get; set; } = true;
     internal float MoveInput => moveInput;
     internal float WalkSpeed => walkSpeed;
@@ -60,6 +61,7 @@ public sealed class SideViewPlayer : MonoBehaviour
 
     internal void SetDoorwayWalk(bool active)
     {
+        DoorwayWalking = active;
         moveInput = 0f;
         Crouching = false;
         Running = false;

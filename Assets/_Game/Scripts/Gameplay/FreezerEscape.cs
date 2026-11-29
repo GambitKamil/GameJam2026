@@ -81,8 +81,14 @@ public sealed partial class FreezerEscape : MonoBehaviour
 
     private void Start()
     {
-        Transform[] playerParts = player.GetComponentsInChildren<Transform>();
-        torso = System.Array.Find(playerParts, part => part.name == "Torso at Hips");
+        var model = player.GetComponentInChildren<PrisonerAnimatorBridge>();
+        if (model != null)
+            torso = model.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+        if (torso == null)
+        {
+            Transform[] playerParts = player.GetComponentsInChildren<Transform>();
+            torso = System.Array.Find(playerParts, part => part.name == "Torso at Hips");
+        }
         if (!arriving)
             entranceDoor.GetComponent<LevelEntrance>().CompleteEntrance();
     }

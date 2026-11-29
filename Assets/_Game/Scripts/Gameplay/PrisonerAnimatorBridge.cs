@@ -34,6 +34,8 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     private Transform rodSocketRight;
     private Transform rodSocketLeft;
     private float yaw = 90f;
+    private Vector3 previousPlayerPosition;
+    private bool wasDoorwayWalking;
 
     public Transform BreadSocket => breadSocket;
     public Transform KeySocket => keySocket;
@@ -81,12 +83,30 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (motion == null)
             return;
 
-        float vx = body != null ? Mathf.Abs(body.linearVelocity.x) : 0f;
+        float speed = MovementSpeed();
         bool busy = motion.Busy;
-        animator.SetFloat(SpeedId, busy ? 0f : vx);
-        animator.SetFloat(WalkMulId, Mathf.Max(minimumPlaybackRate, vx / walkClipSpeed));
-        animator.SetFloat(SneakMulId, Mathf.Max(minimumPlaybackRate, vx / sneakClipSpeed));
+        animator.SetFloat(SpeedId, busy ? 0f : speed);
+        animator.SetFloat(WalkMulId, Mathf.Max(minimumPlaybackRate, speed / walkClipSpeed));
+        animator.SetFloat(SneakMulId, Mathf.Max(minimumPlaybackRate, speed / sneakClipSpeed));
         animator.SetBool(CrouchId, !busy && player != null && player.Crouching);
+    }
+
+    private float MovementSpeed()
+    {
+        if (player != null && player.DoorwayWalking)
+        {
+            // Door transitions move the kinematic player directly, including along world Z.
+            Vector3 position = player.transform.position;
+            Vector3 step = position - previousPlayerPosition;
+            step.y = 0f;
+            float speed = wasDoorwayWalking && Time.deltaTime > 0f ? step.magnitude / Time.deltaTime : 0f;
+            previousPlayerPosition = position;
+            wasDoorwayWalking = true;
+            return speed;
+        }
+
+        wasDoorwayWalking = false;
+        return body != null && !body.isKinematic ? Mathf.Abs(body.linearVelocity.x) : 0f;
     }
 
     private void LateUpdate()
