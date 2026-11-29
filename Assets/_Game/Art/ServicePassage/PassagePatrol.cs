@@ -45,6 +45,13 @@ public sealed class PassagePatrol : MonoBehaviour
     private AudioClip[] bootSteps;
     private int nextStep;
 
+    // Chase: a level script drives the guard's position and keeps the torch on a target.
+    private bool chasing;
+    private bool chaseMoving;
+    private float chaseX;
+    private float chaseTravel;
+
+    public bool Chasing => chasing;
     public bool Searching { get; private set; }
     public bool Paused { get; private set; }
     public Vector3 Forward => torch.transform.forward;
@@ -71,6 +78,7 @@ public sealed class PassagePatrol : MonoBehaviour
     public void RestartAt(float x)
     {
         footstepSound.Stop();
+        chasing = false;
         float span = rightEnd - leftEnd;
         distance = Mathf.Clamp(rightEnd - x, 0f, span);
         direction = facing = distance < span ? -1f : 1f;
@@ -99,11 +107,38 @@ public sealed class PassagePatrol : MonoBehaviour
         pace = 0f;
     }
 
+    public void Chase(float x, Vector3 target)
+    {
+        if (!chasing)
+        {
+            chasing = true;
+            chaseX = transform.position.x;
+            Searching = Paused = false;
+            clock = 0f;
+        }
+        locked = true;
+        float moved = Mathf.Abs(x - chaseX);
+        if (Stride(chaseTravel) != Stride(chaseTravel + moved))
+            footstepSound.PlayNext(bootSteps, ref nextStep, 0.9f);
+        chaseTravel += moved;
+        chaseMoving = moved > 0.002f;
+        chaseX = x;
+        suspect = target;
+        facing = target.x >= x ? 1f : -1f;
+    }
+
     private void Update()
     {
         float dt = Time.deltaTime;
         phase += dt;
         clock += dt;
+        if (chasing)
+        {
+            gait = Mathf.MoveTowards(gait, chaseMoving ? 1f : 0f, dt / 0.2f);
+            Steer(dt);
+            Pose();
+            return;
+        }
         if (Searching)
         {
             if (locked && clock >= searchDuration) EndSearch();
@@ -153,7 +188,7 @@ public sealed class PassagePatrol : MonoBehaviour
     private void Steer(float dt)
     {
         float goalYaw, goalPitch;
-        if (Searching) SearchAim(out goalYaw, out goalPitch);
+        if (Searching || chasing) SearchAim(out goalYaw, out goalPitch);
         else if (Paused) LookBack(out goalYaw, out goalPitch);
         else HallAim(out goalYaw, out goalPitch);
         // Yaw runs from -160 to 160 through 0 (the rear wall), so big swings never cross the camera.
@@ -203,9 +238,10 @@ public sealed class PassagePatrol : MonoBehaviour
     private void Pose()
     {
         float span = rightEnd - leftEnd;
-        transform.position = new Vector3(rightEnd - Mathf.PingPong(distance, span), lane.y, lane.z);
+        transform.position = chasing ? new Vector3(chaseX, lane.y, lane.z)
+            : new Vector3(rightEnd - Mathf.PingPong(distance, span), lane.y, lane.z);
         transform.rotation = Quaternion.Euler(0f, facing < 0f ? 180f : 0f, 0f);
-        float step = Mathf.Sin(distance * StridePhasePerMeter) * gait;
+        float step = Mathf.Sin((chasing ? chaseTravel : distance) * StridePhasePerMeter) * gait;
         body.localPosition = Vector3.up * (0.022f * Mathf.Abs(step));
         nearLeg.localRotation = Quaternion.Euler(0, 0, step * 23f);
         farLeg.localRotation = Quaternion.Euler(0, 0, -step * 23f);

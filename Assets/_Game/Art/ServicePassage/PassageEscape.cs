@@ -53,6 +53,11 @@ public sealed class PassageEscape : MonoBehaviour
 
     private float Grip => cart.HalfLength + 0.34f;
 
+    // Set by CorridorCollapse once the technical corridor gives way: no stealth, no cart, it owns the prompts.
+    public bool ChaseActive { get; set; }
+
+    public void FailChase(string reason) => Fail(reason, caught: false);
+
     private void Awake()
     {
         useGUILayout = false;
@@ -96,11 +101,22 @@ public sealed class PassageEscape : MonoBehaviour
 
         noteTime -= dt;
         heardCooldown -= dt;
-        if (Input.GetKeyDown(KeyCode.E)) ToggleCart();
-        if (holding) motion.SetHandTarget(cart.Handle(side), 1f);
+        if (ChaseActive)
+        {
+            Release();
+            exposure = 0f;
+            ResetRiser();
+            if (meter != null) meter.Level = 0f;
+            if (vignette != null) vignette.Level = 0f;
+        }
+        else
+        {
+            if (Input.GetKeyDown(KeyCode.E)) ToggleCart();
+            if (holding) motion.SetHandTarget(cart.Handle(side), 1f);
 
-        UpdateExposure(dt);
-        if (lostTime > 0f) return;
+            UpdateExposure(dt);
+            if (lostTime > 0f) return;
+        }
 
         if (gate.CartOnPlate && !checkpointGate)
         {
@@ -327,6 +343,7 @@ public sealed class PassageEscape : MonoBehaviour
         if (enteringKitchen) return null;
         if (lostTime > 0f) return note;
         if (escaped) return GameManager.Instance == null ? "Corridor cleared     /     R   Play again" : null;
+        if (ChaseActive) return null;
         if (holding && gate.CartOnPlate) return "E   Release cart to pass the gate";
         if (noteTime > 0f) return note;
         if (holding)

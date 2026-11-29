@@ -20,6 +20,12 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     static readonly int ClimbOntoId = Animator.StringToHash("ClimbOnto");
     static readonly int JumpLandId = Animator.StringToHash("Jump_Land");
     static readonly int WalkId = Animator.StringToHash("Walk");
+    static readonly int IdleId = Animator.StringToHash("Idle");
+    static readonly int RunJumpLandId = Animator.StringToHash("Run_Jump_Land");
+    // A frame or two without support (a seam in the floor, a small step) is not a fall: the animator only
+    // hears "airborne" after this long, or at once when he really takes off.
+    const float AirborneDelay = 0.15f;
+    private float airTime;
 
     const float Fps = 30f;
     // WakeUp clip (model space, metres at scale 1): lying hips sit this far behind the root,
@@ -392,6 +398,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         float doorwaySpeed = player != null ? player.DoorwayWalkSpeed : 0f;
         bool doorwayWalking = doorwaySpeed > 0f;
         float vx = doorwayWalking ? doorwaySpeed : body != null ? Mathf.Abs(body.linearVelocity.x) : 0f;
+        groundSpeed = vx;
         bool busy = motion.Busy && !doorwayWalking;
         animator.SetFloat(SpeedId, busy ? 0f : vx);
         float walkRate = vx / (walkClipSpeed * modelScale);
@@ -402,7 +409,11 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         animator.SetBool(RunId, running);
         animator.SetFloat(RunMulId, Mathf.Max(minimumPlaybackRate, vx / (runClipSpeed * modelScale)));
         // While a script owns the pose, keep Grounded false so Jump_Air (it has a Grounded exit) is not left early.
-        animator.SetBool(GroundedId, !overridden && (busy || player == null || player.IsGrounded));
+        bool supported = player == null || player.IsGrounded;
+        airTime = supported ? 0f : airTime + Time.deltaTime;
+        bool takingOff = body != null && body.linearVelocity.y > 1f;
+        bool groundedForAnimator = supported || (airTime < AirborneDelay && !takingOff);
+        animator.SetBool(GroundedId, !overridden && (busy || player == null || groundedForAnimator));
 
         if (staged)
             return;
@@ -432,6 +443,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             return;
         }
         UpdateActions(busy);
+        KeepGait();
     }
 
     // Plays the WakeUp clip in step with CellMotion's own wake-up timeline.
@@ -479,12 +491,46 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         else if (gestureStarted)
             StartGesture(motion.Gesture, motion.GestureDuration);
 
-        if (inAction && heldState == null && !busy && (player == null || !player.FacingCamera) && Time.time >= actionEnds)
+        // A one-shot clip (a turn, a cold reaction...) must not slide along the floor: as soon as the player
+        // walks or runs off, hand straight over to the gait. Scripted segments (infinite end) own their exit.
+        bool walkingOff = player != null && !player.DirectionTurnActive && player.IsGrounded
+            && Mathf.Abs(player.MoveInput) > 0.1f && groundSpeed > 0.35f && !float.IsPositiveInfinity(actionEnds);
+        if (inAction && heldState == null && !busy && (player == null || !player.FacingCamera) && (Time.time >= actionEnds || walkingOff))
         {
             inAction = false;
             animator.SetFloat(ActionMulId, 1f);
-            animator.CrossFadeInFixedTime(player != null && player.Crouching ? "CrouchIdle" : "Idle", 0.22f);
+            animator.CrossFadeInFixedTime(LocomotionState(), walkingOff ? 0.12f : 0.22f);
         }
+    }
+
+    private float groundSpeed;
+
+    // Landing or standing in Idle while he is already walking or running would make him glide with still
+    // legs until the controller's own transitions catch up: go straight to the gait instead.
+    private void KeepGait()
+    {
+        if (inAction || player == null || !player.IsGrounded || animator.IsInTransition(0))
+            return;
+        if (groundSpeed < 0.6f || Mathf.Abs(player.MoveInput) < 0.1f)
+            return;
+        AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
+        int state = info.shortNameHash;
+        bool landing = (state == JumpLandId || state == RunJumpLandId) && info.normalizedTime > 0.12f;
+        if (landing || state == IdleId)
+            animator.CrossFadeInFixedTime(LocomotionState(), 0.12f);
+    }
+
+    // The locomotion state that matches what the player is doing now, so leaving an action never passes
+    // through Idle (its transition to Walk is what made him glide for a few frames).
+    private string LocomotionState()
+    {
+        bool moving = groundSpeed > 0.35f
+            || (player != null && player.enabled && player.IsGrounded && Mathf.Abs(player.HeldInput) > 0.1f && !player.FacingCamera);
+        if (player != null && player.Crouching)
+            return moving && Has("SneakWalk") ? "SneakWalk" : "CrouchIdle";
+        if (!moving)
+            return "Idle";
+        return player != null && player.Running && groundSpeed > player.WalkSpeed * 1.1f && Has("Run_Loop") ? "Run_Loop" : "Walk";
     }
 
     private void StartGesture(CellAnimationLibrary.Motion gesture, float seconds)

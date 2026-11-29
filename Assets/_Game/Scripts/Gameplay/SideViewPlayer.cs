@@ -36,8 +36,57 @@ public sealed class SideViewPlayer : MonoBehaviour
     internal bool Running { get; private set; }
     internal bool JumpAllowed { get; set; } = true;
     internal float MoveInput => moveInput;
+    // The held direction before the turn-through-camera gate (the gate zeroes MoveInput while he turns).
+    internal float HeldInput { get; private set; }
     internal float WalkSpeed => walkSpeed;
     internal float DoorwayWalkSpeed { get; private set; }
+
+    // Scene-driven extras (off by default): a run-and-Ctrl slide, a forced crouch under low cover and a short stun.
+    internal bool SlideAllowed { get; set; }
+    internal bool ForceCrouch { get; set; }
+    internal bool Sliding => slideTime > 0f;
+    internal bool Stunned => Time.time < stunUntil;
+    // Thrown (off a swinging chain): keep the take-off velocity until the next landing.
+    internal bool Ballistic { get; private set; }
+    private float ballisticFrom;
+
+    internal void Throw(Vector3 velocity)
+    {
+        Ballistic = true;
+        ballisticFrom = Time.time;
+        IsGrounded = false;
+        slideTime = 0f;
+        if (!body.isKinematic)
+            body.linearVelocity = velocity;
+    }
+
+    internal void EndThrow() => Ballistic = false;
+    internal const float SlideSeconds = 0.75f;
+    private float slideTime;
+    private float slideSpeed;
+    private float stunUntil;
+
+    internal float RunMultiplier => runMultiplier;
+    internal float JumpSpeed => jumpSpeed;
+
+    internal void SetMoves(float run, float jump)
+    {
+        runMultiplier = Mathf.Max(1f, run);
+        jumpSpeed = Mathf.Max(0f, jump);
+    }
+
+    internal void Knockback(float velocityX, float seconds)
+    {
+        slideTime = 0f;
+        stunUntil = Time.time + seconds;
+        if (body.isKinematic)
+            return;
+        Vector3 velocity = body.linearVelocity;
+        velocity.x = velocityX;
+        velocity.y = Mathf.Max(velocity.y, 1.4f);
+        body.linearVelocity = velocity;
+        IsGrounded = false;
+    }
 
     internal static bool CanReadInput
     {
@@ -65,10 +114,21 @@ public sealed class SideViewPlayer : MonoBehaviour
     private void Update()
     {
         bool canRead = CanReadInput;
-        Crouching = cellMotion != null && canRead && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl));
+        bool ctrlDown = Input.GetKeyDown(KeyCode.LeftControl) || Input.GetKeyDown(KeyCode.RightControl);
+        if (SlideAllowed && canRead && ctrlDown && Running && IsGrounded && !Stunned
+            && Mathf.Abs(body.linearVelocity.x) > walkSpeed * 1.25f)
+        {
+            slideTime = SlideSeconds;
+            slideSpeed = body.linearVelocity.x;
+        }
+        if (slideTime > 0f)
+            slideTime -= Time.deltaTime;
+        Crouching = cellMotion != null && canRead && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+            || ForceCrouch || Sliding);
         Running = canRead && runMultiplier > 1f && !Crouching &&
             (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
         float horizontal = canRead ? Input.GetAxisRaw("Horizontal") : 0f;
+        HeldInput = horizontal;
         moveInput = turnThroughCamera && hasPrisonerModel && cellMotion != null
             ? GateTurn(horizontal, canRead)
             : horizontal;
@@ -158,7 +218,20 @@ public sealed class SideViewPlayer : MonoBehaviour
         Vector3 velocity = body.linearVelocity;
         bool movingAllowed = CanReadInput && (cellMotion == null || !cellMotion.Busy);
         float target = movingAllowed ? moveInput * walkSpeed * (Crouching ? 0.44f : Running ? runMultiplier : 1f) : 0f;
-        if (cellMotion == null || !movingAllowed)
+        if (Ballistic)
+        {
+            if (IsGrounded && velocity.y <= 0.05f && Time.time > ballisticFrom + 0.15f)
+                Ballistic = false;
+        }
+        else if (Stunned)
+            velocity.x = Mathf.MoveTowards(velocity.x, 0f, 9f * Time.fixedDeltaTime);
+        else if (Sliding)
+        {
+            // The slide carries the run speed and bleeds it off towards a crouch walk.
+            slideSpeed = Mathf.MoveTowards(slideSpeed, Mathf.Sign(slideSpeed) * walkSpeed * 0.5f, 5.5f * Time.fixedDeltaTime);
+            velocity.x = slideSpeed;
+        }
+        else if (cellMotion == null || !movingAllowed)
             velocity.x = target;
         else
         {
@@ -169,7 +242,7 @@ public sealed class SideViewPlayer : MonoBehaviour
         if (jumpQueued)
         {
             jumpQueued = false;
-            if (IsGrounded && movingAllowed && JumpAllowed)
+            if (IsGrounded && movingAllowed && JumpAllowed && !Stunned && !Crouching)
             {
                 velocity.y = jumpSpeed;
                 IsGrounded = false;
