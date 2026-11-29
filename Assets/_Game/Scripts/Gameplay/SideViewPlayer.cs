@@ -16,6 +16,14 @@ public sealed class SideViewPlayer : MonoBehaviour
     [SerializeField] private bool turnThroughCamera = true;
 
     internal const float CameraTurnSeconds = 0.5f;
+    // Holding the opposite direction this long turns him straight round to it (through the camera side,
+    // without stopping); a short tap still stops him facing the camera until the next press.
+    internal const float HoldToTurnSeconds = 0.22f;
+    internal const float DirectTurnSeconds = 0.42f;
+    internal bool DirectTurn { get; private set; }
+    internal float TurnSeconds => DirectTurn ? DirectTurnSeconds : CameraTurnSeconds;
+    private int turnPressDirection;
+    private float turnPressTime;
     internal bool FacingCamera { get; private set; }
     internal bool FinishingDirectionTurn => Time.time < directionTurnUntil && !FacingCamera;
     internal bool DirectionTurnActive => FacingCamera || FinishingDirectionTurn;
@@ -151,6 +159,22 @@ public sealed class SideViewPlayer : MonoBehaviour
 
         if (FacingCamera)
         {
+            if (turnPressDirection != 0)
+            {
+                if (direction != turnPressDirection)
+                    turnPressDirection = 0;      // a tap: he stays facing the camera
+                else if (Time.time - turnPressTime >= HoldToTurnSeconds)
+                {
+                    // Held: carry straight on round to the new side.
+                    cellMotion.Face(direction);
+                    turnPressDirection = 0;
+                    queuedTurnDirection = 0;
+                    FacingCamera = false;
+                    DirectTurn = true;
+                    directionTurnUntil = Time.time + DirectTurnSeconds;
+                    return 0f;
+                }
+            }
             if (pressed)
                 queuedTurnDirection = direction;
             if (queuedTurnDirection != 0 && Time.time >= directionTurnUntil)
@@ -158,6 +182,7 @@ public sealed class SideViewPlayer : MonoBehaviour
                 cellMotion.Face(queuedTurnDirection);
                 queuedTurnDirection = 0;
                 FacingCamera = false;
+                DirectTurn = false;
                 directionTurnUntil = Time.time + CameraTurnSeconds;
             }
             return 0f;
@@ -168,6 +193,9 @@ public sealed class SideViewPlayer : MonoBehaviour
         if (pressed && direction != cellMotion.Facing)
         {
             FacingCamera = true;
+            DirectTurn = false;
+            turnPressDirection = direction;
+            turnPressTime = Time.time;
             directionTurnUntil = Time.time + CameraTurnSeconds;
             return 0f;
         }
@@ -176,6 +204,8 @@ public sealed class SideViewPlayer : MonoBehaviour
 
     private void CancelDirectionTurn()
     {
+        DirectTurn = false;
+        turnPressDirection = 0;
         FacingCamera = false;
         directionTurnUntil = 0f;
         queuedTurnDirection = 0;

@@ -686,6 +686,9 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         }
     }
 
+    private float turnSeconds = SideViewPlayer.CameraTurnSeconds;
+    private float turnLead = 0.08f;
+
     private void UpdateFacing()
     {
         bool viaCamera = player != null && !motion.Busy && player.DirectionTurnActive;
@@ -698,19 +701,22 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             turnFrom = yaw;
             turnTo = target;
             turnStarted = Time.time;
+            // A held key turns him straight round (faster, no stop at the camera); a tap stops facing us.
+            turnSeconds = player != null ? player.TurnSeconds : SideViewPlayer.CameraTurnSeconds;
+            turnLead = player != null && player.DirectTurn ? 0.03f : 0.08f;
             if (cameraTurn)
             {
                 string clip = facingCamera ? "Turn_ToCamera" : "Turn_FromCamera";
                 if (Mathf.DeltaAngle(turnFrom, target) < 0f)
                     clip += "_M";
-                StartAction(clip, 0f, 15f, SideViewPlayer.CameraTurnSeconds);
-                actionEnds = turnStarted + SideViewPlayer.CameraTurnSeconds;
+                StartAction(clip, 0f, 15f, turnSeconds);
+                actionEnds = turnStarted + turnSeconds;
             }
         }
 
         if (cameraTurn)
         {
-            float t = Mathf.InverseLerp(0.08f, SideViewPlayer.CameraTurnSeconds - 0.025f, Time.time - turnStarted);
+            float t = Mathf.InverseLerp(turnLead, turnSeconds - 0.025f, Time.time - turnStarted);
             yaw = Mathf.LerpAngle(turnFrom, turnTo, Mathf.SmoothStep(0f, 1f, t));
             if (facingCamera && t >= 1f && Time.time >= actionEnds && heldState == null)
                 HoldAction("FaceCamera_Idle");
