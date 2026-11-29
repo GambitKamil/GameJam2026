@@ -30,7 +30,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _Drift: 0.105
-    - _Intensity: 1.32
+    - _Intensity: 0.82
     - _NoiseScale: 1.5
     - _NoiseStrength: 0.35
     m_Colors:
