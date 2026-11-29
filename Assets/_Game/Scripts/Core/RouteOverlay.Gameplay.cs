@@ -101,8 +101,8 @@ public sealed partial class RouteOverlay
         levelCount.text = $"SCENE {level} / {total}";
         levelTitle.text = description.Title;
         objective.text = description.Objective;
-        controlKeys.text = description.Keys + "\nA / D twice\nR";
-        controlActions.text = description.Actions + "\nChange direction\nRestart scene";
+        controlKeys.text = description.Keys + "\nR";
+        controlActions.text = description.Actions + "\nRestart scene";
         float guideHeight = Mathf.Ceil(Mathf.Max(controlKeys.preferredHeight, controlActions.preferredHeight));
         controlKeys.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, guideHeight + 2f);
         controlActions.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, guideHeight + 2f);

@@ -59,8 +59,6 @@ public sealed partial class CellMotion
         float signedSpeed = dt > 0f && Mathf.Abs(displacement) < player.WalkSpeed * dt * 3f + 0.02f
             ? displacement / dt : 0f;
         motionVelocity = Mathf.Lerp(motionVelocity, signedSpeed, 1f - Mathf.Exp(-30f * dt));
-        if (!Busy && !player.DirectionTurnActive && Mathf.Abs(motionVelocity) > 0.2f)
-            Face(motionVelocity);
 
         float speed = Mathf.Abs(motionVelocity);
         float targetGait = Busy || !player.IsGrounded ? 0f : Mathf.Clamp01(speed / player.WalkSpeed);

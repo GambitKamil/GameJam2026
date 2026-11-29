@@ -44,7 +44,6 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     [Tooltip("Ground speed of the Run_Loop clip in m/s at scale 1.")]
     [SerializeField, Min(0.1f)] private float runClipSpeed = 2.6f;
     [SerializeField, Range(0.05f, 1f)] private float minimumPlaybackRate = 0.25f;
-    [SerializeField, Min(90f)] private float turnDegreesPerSecond = 900f;
     [SerializeField, Range(0.02f, 0.4f)] private float actionBlend = 0.12f;
     [Tooltip("Old procedural visuals that are hidden while the Blender model is shown.")]
     [SerializeField] private Transform[] legacyVisuals;
@@ -63,10 +62,6 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     private Transform rodSocketLeft;
     private Vector3 baseLocalPosition;
     private float yaw = 90f;
-    private float turnFrom;
-    private float turnTo = float.NaN;
-    private float turnStarted;
-    private bool cameraTurn;
 
     private bool inAction;
     private float actionEnds;
@@ -491,11 +486,11 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         else if (gestureStarted)
             StartGesture(motion.Gesture, motion.GestureDuration);
 
-        // A one-shot clip (a turn, a cold reaction...) must not slide along the floor: as soon as the player
+        // A one-shot clip must not slide along the floor: as soon as the player
         // walks or runs off, hand straight over to the gait. Scripted segments (infinite end) own their exit.
-        bool walkingOff = player != null && !player.DirectionTurnActive && player.IsGrounded
+        bool walkingOff = player != null && player.IsGrounded
             && Mathf.Abs(player.MoveInput) > 0.1f && groundSpeed > 0.35f && !float.IsPositiveInfinity(actionEnds);
-        if (inAction && heldState == null && !busy && (player == null || !player.FacingCamera) && (Time.time >= actionEnds || walkingOff))
+        if (inAction && heldState == null && !busy && (Time.time >= actionEnds || walkingOff))
         {
             inAction = false;
             animator.SetFloat(ActionMulId, 1f);
@@ -525,7 +520,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     private string LocomotionState()
     {
         bool moving = groundSpeed > 0.35f
-            || (player != null && player.enabled && player.IsGrounded && Mathf.Abs(player.HeldInput) > 0.1f && !player.FacingCamera);
+            || (player != null && player.enabled && player.IsGrounded && Mathf.Abs(player.MoveInput) > 0.1f);
         if (player != null && player.Crouching)
             return moving && Has("SneakWalk") ? "SneakWalk" : "CrouchIdle";
         if (!moving)
@@ -657,7 +652,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             return;
         }
 
-        UpdateFacing();
+        yaw = motion.Facing > 0 ? 90f : 270f;
         transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
         KeepFeetOnPlayer();
         if (heldState != null && heldOffset != Vector3.zero)
@@ -683,41 +678,6 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         {
             rod.rotation = Quaternion.Euler(0f, 0f, motion.Facing > 0 ? 28f : 152f);
             rod.position = grip - rod.TransformVector(new Vector3(-0.27f, 0f, 0f));
-        }
-    }
-
-    private void UpdateFacing()
-    {
-        bool viaCamera = player != null && !motion.Busy && player.DirectionTurnActive;
-        bool facingCamera = viaCamera && player.FacingCamera;
-        float target = facingCamera ? 180f : motion.Facing > 0 ? 90f : 270f;
-        if (!Mathf.Approximately(target, turnTo) || (cameraTurn && !viaCamera))
-        {
-            ReleaseAction("FaceCamera_Idle");
-            cameraTurn = viaCamera;
-            turnFrom = yaw;
-            turnTo = target;
-            turnStarted = Time.time;
-            if (cameraTurn)
-            {
-                string clip = facingCamera ? "Turn_ToCamera" : "Turn_FromCamera";
-                if (Mathf.DeltaAngle(turnFrom, target) < 0f)
-                    clip += "_M";
-                StartAction(clip, 0f, 15f, SideViewPlayer.CameraTurnSeconds);
-                actionEnds = turnStarted + SideViewPlayer.CameraTurnSeconds;
-            }
-        }
-
-        if (cameraTurn)
-        {
-            float t = Mathf.InverseLerp(0.08f, SideViewPlayer.CameraTurnSeconds - 0.025f, Time.time - turnStarted);
-            yaw = Mathf.LerpAngle(turnFrom, turnTo, Mathf.SmoothStep(0f, 1f, t));
-            if (facingCamera && t >= 1f && Time.time >= actionEnds && heldState == null)
-                HoldAction("FaceCamera_Idle");
-        }
-        else
-        {
-            yaw = Mathf.MoveTowards(yaw, target, turnDegreesPerSecond * Time.deltaTime);
         }
     }
 
