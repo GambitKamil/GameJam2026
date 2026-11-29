@@ -2,8 +2,8 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEngine;
 
-// The one look for every on-screen hint in the game: each "KEY  action" becomes its own small plate in the
-// bottom-left corner, the key drawn as a little keycap, warm light text on dark translucent glass.
+// The one look for every on-screen hint in the game: each "KEY  action" becomes its own plate, laid out in a
+// centred line low on the screen (a readable tutorial strip), the key drawn as a keycap, warm text on dark glass.
 // Callers keep their plain strings ("E - Eat bread    Q - Take bread to throw", "Ctrl   Push quietly     E   Let go",
 // "Locked. The keys hang beyond the bars.") and call Draw from OnGUI; the text is split into rows here.
 public static class KeyHints
@@ -39,8 +39,8 @@ public static class KeyHints
     private static readonly Color Text = new Color(0.93f, 0.90f, 0.82f);
     private static readonly Color Dim = new Color(0.70f, 0.69f, 0.65f);
     private static readonly Color WarningText = new Color(1f, 0.66f, 0.48f);
-    private static readonly Color Plate = new Color(0.025f, 0.03f, 0.035f, 0.80f);
-    private static readonly Color CapFill = new Color(0.19f, 0.19f, 0.18f, 0.95f);
+    private static readonly Color Plate = new Color(0.02f, 0.025f, 0.03f, 0.88f);
+    private static readonly Color CapFill = new Color(0.24f, 0.23f, 0.21f, 0.97f);
 
     public static void Draw(string text, Tone tone = Tone.Normal)
     {
@@ -61,56 +61,86 @@ public static class KeyHints
         float alpha = Mathf.SmoothStep(0f, 1f, (now - since) / 0.18f);
         float rise = (1f - alpha) * 6f;
 
-        float s = Mathf.Clamp(Screen.height / 900f, 0.7f, 1.6f);
-        keyLabel.fontSize = Mathf.RoundToInt(12f * s);
-        action.fontSize = Mathf.RoundToInt(13f * s);
-        small.fontSize = Mathf.RoundToInt(11f * s);
-        float rowHeight = 26f * s, gap = 6f * s, pad = 9f * s, capHeight = 19f * s;
-        float left = 26f * s, bottom = 30f * s;
+        // Large enough to read as a tutorial line, centred low on the screen where the eye already is.
+        float s = Mathf.Clamp(Screen.height / 900f, 0.85f, 1.8f);
+        keyLabel.fontSize = Mathf.RoundToInt(16f * s);
+        action.fontSize = Mathf.RoundToInt(18f * s);
+        small.fontSize = Mathf.RoundToInt(14f * s);
+        capHeight = 26f * s;
+        float rowHeight = 36f * s, gap = 10f * s, lineGap = 8f * s, pad = 13f * s;
+        float bottom = 56f * s, maxLine = Screen.width * 0.9f;
 
         List<Row> rows = Rows(text);
         Color textColor = tone == Tone.Warning ? WarningText : Text;
         Color previous = GUI.color;
-        // Rows stack upwards from the corner; the first row of the text ends on top.
-        for (int i = rows.Count - 1; i >= 0; i--)
+
+        // Lay the plates side by side, wrapping into more lines when they do not fit; lines stack upwards.
+        var lines = new List<List<int>>();
+        var widths = new List<float>();
+        float lineWidth = 0f;
+        for (int i = 0; i < rows.Count; i++)
         {
-            Row row = rows[i];
-            float y = Screen.height - bottom - usedHeight - rowHeight + rise;
-            usedHeight += rowHeight + gap;
-            float width = pad * 2f + RowWidth(row, s);
-            var rect = new Rect(left, y, width, rowHeight);
-
-            GUI.color = new Color(Plate.r, Plate.g, Plate.b, Plate.a * alpha);
-            plate.Draw(rect, false, false, false, false);
-            // A thin warm edge on the left, like a lamp catching the glass.
-            GUI.color = new Color(textColor.r, textColor.g, textColor.b, 0.55f * alpha);
-            GUI.DrawTexture(new Rect(rect.x, rect.y + 4f * s, 2f * s, rect.height - 8f * s), Texture2D.whiteTexture);
-
-            float x = rect.x + pad;
-            float capY = rect.y + (rowHeight - capHeight) * 0.5f;
-            if (row.hold != null)
-                x = Label(row.hold, small, x, rect, Dim, alpha) + 4f * s;
-            if (row.keys != null)
+            float w = pad * 2f + RowWidth(rows[i], s);
+            if (lines.Count == 0 || lineWidth + gap + w > maxLine)
             {
-                for (int k = 0; k < row.keys.Length; k++)
-                {
-                    float w = Mathf.Max(capHeight, Width(row.keys[k], keyLabel) + 10f * s);
-                    var capRect = new Rect(x, capY, w, capHeight);
-                    GUI.color = new Color(CapFill.r, CapFill.g, CapFill.b, CapFill.a * alpha);
-                    keycap.Draw(capRect, false, false, false, false);
-                    GUI.color = new Color(textColor.r, textColor.g, textColor.b, 0.7f * alpha);
-                    keycap.Draw(capRect, true, false, false, false);
-                    GUI.color = new Color(textColor.r, textColor.g, textColor.b, alpha);
-                    GUI.Label(capRect, row.keys[k], keyLabel);
-                    x += w;
-                    if (k < row.joins.Length)
-                        x = Label(row.joins[k], small, x + 3f * s, rect, Dim, alpha) + 3f * s;
-                }
-                x += 8f * s;
+                lines.Add(new List<int>());
+                widths.Add(0f);
+                lineWidth = -gap;
             }
-            Label(row.action, action, x, rect, textColor, alpha);
+            lineWidth += gap + w;
+            lines[lines.Count - 1].Add(i);
+            widths[lines.Count - 1] = lineWidth;
+        }
+        for (int l = lines.Count - 1; l >= 0; l--)
+        {
+            float y = Screen.height - bottom - usedHeight - rowHeight + rise;
+            usedHeight += rowHeight + lineGap;
+            float x0 = (Screen.width - widths[l]) * 0.5f;
+            foreach (int i in lines[l])
+            {
+                Row row = rows[i];
+                float width = pad * 2f + RowWidth(row, s);
+                var rect = new Rect(x0, y, width, rowHeight);
+                x0 += width + gap;
+                DrawRow(row, rect, s, pad, textColor, alpha);
+            }
         }
         GUI.color = previous;
+    }
+
+    private static float capHeight = 26f;
+
+    private static void DrawRow(Row row, Rect rect, float s, float pad, Color textColor, float alpha)
+    {
+        GUI.color = new Color(Plate.r, Plate.g, Plate.b, Plate.a * alpha);
+        plate.Draw(rect, false, false, false, false);
+        // A thin warm edge along the bottom, like a lamp catching the glass.
+        GUI.color = new Color(textColor.r, textColor.g, textColor.b, 0.5f * alpha);
+        GUI.DrawTexture(new Rect(rect.x + 6f * s, rect.yMax - 2f * s, rect.width - 12f * s, 2f * s), Texture2D.whiteTexture);
+
+        float x = rect.x + pad;
+        float capY = rect.y + (rect.height - capHeight) * 0.5f;
+        if (row.hold != null)
+            x = Label(row.hold, small, x, rect, Dim, alpha) + 5f * s;
+        if (row.keys != null)
+        {
+            for (int k = 0; k < row.keys.Length; k++)
+            {
+                float w = Mathf.Max(capHeight, Width(row.keys[k], keyLabel) + 14f * s);
+                var capRect = new Rect(x, capY, w, capHeight);
+                GUI.color = new Color(CapFill.r, CapFill.g, CapFill.b, CapFill.a * alpha);
+                keycap.Draw(capRect, false, false, false, false);
+                GUI.color = new Color(textColor.r, textColor.g, textColor.b, 0.8f * alpha);
+                keycap.Draw(capRect, true, false, false, false);
+                GUI.color = new Color(textColor.r, textColor.g, textColor.b, alpha);
+                GUI.Label(capRect, row.keys[k], keyLabel);
+                x += w;
+                if (k < row.joins.Length)
+                    x = Label(row.joins[k], small, x + 4f * s, rect, Dim, alpha) + 4f * s;
+            }
+            x += 10f * s;
+        }
+        Label(row.action, action, x, rect, textColor, alpha);
     }
 
     private static float Label(string text, GUIStyle style, float x, Rect row, Color color, float alpha)
@@ -131,16 +161,15 @@ public static class KeyHints
     private static float RowWidth(Row row, float s)
     {
         float w = 0f;
-        float capHeight = 19f * s;
-        if (row.hold != null) w += Width(row.hold, small) + 4f * s;
+        if (row.hold != null) w += Width(row.hold, small) + 5f * s;
         if (row.keys != null)
         {
             for (int k = 0; k < row.keys.Length; k++)
             {
-                w += Mathf.Max(capHeight, Width(row.keys[k], keyLabel) + 10f * s);
-                if (k < row.joins.Length) w += Width(row.joins[k], small) + 6f * s;
+                w += Mathf.Max(capHeight, Width(row.keys[k], keyLabel) + 14f * s);
+                if (k < row.joins.Length) w += Width(row.joins[k], small) + 8f * s;
             }
-            w += 8f * s;
+            w += 10f * s;
         }
         return w + Width(row.action ?? string.Empty, action);
     }
@@ -164,6 +193,8 @@ public static class KeyHints
                 rows.Add(Pair(t.Substring(0, dash), t.Substring(dash + 3)));
             else if (IsKeys(t) && i + 1 < tokens.Count && !IsKeys(tokens[i + 1]))
                 rows.Add(Pair(t, tokens[++i]));
+            else if (rows.Count > 0 && Regex.IsMatch(t, @"^\d+\s*%$"))
+                rows[rows.Count - 1].action += "   " + t;
             else
                 rows.Add(new Row { action = t });
         }
