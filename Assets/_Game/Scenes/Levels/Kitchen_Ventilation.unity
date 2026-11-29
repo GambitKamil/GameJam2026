@@ -36618,6 +36618,7 @@ MonoBehaviour:
   groundSnapDistance: 0.065
   runMultiplier: 1.6
   jumpSpeed: 4.1
+  turnThroughCamera: 1
 --- !u!4 &664963395
 Transform:
   m_ObjectHideFlags: 0
@@ -74438,6 +74439,9 @@ MonoBehaviour:
   lookAheadTurnTime: 0.08
   followHeight: 1
   heightSmoothTime: 0.45
+  keepFrameInside: 1
+  frameLimits: {x: -5.2, y: 40.4}
+  frameDepths: {x: 2.4, y: -2}
   framingSubject: {fileID: 0}
   depthFollow: 0
 --- !u!81 &1414897950
@@ -95362,6 +95366,8 @@ MonoBehaviour:
   statusLens: {fileID: 1646030858}
   launchPanelLamp: {fileID: 1167148655}
   motor: {fileID: 588095302}
+  idleVolume: 0.05
+  rideVolume: 0.16
   panel: {fileID: 1419457814}
 --- !u!114 &1621984205
 MonoBehaviour:

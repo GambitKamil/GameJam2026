@@ -34,6 +34,7 @@ public sealed class UnderwaterEffectsController : MonoBehaviour
     private bool defaultFollow;
     private float defaultOffset, defaultSmooth;
     private Vector2 defaultLimits;
+    private bool defaultKeepFrame;
     private Quaternion defaultRotation;
     private float sewerBlend;
 
@@ -49,6 +50,7 @@ public sealed class UnderwaterEffectsController : MonoBehaviour
         defaultOffset = rig.HeightOffset;
         defaultSmooth = rig.HeightSmoothTime;
         defaultLimits = rig.HorizontalLimits;
+        defaultKeepFrame = rig.KeepFrameInsideLevel;
         SewerKeys.HeroInSewer = false;
     }
 
@@ -68,12 +70,15 @@ public sealed class UnderwaterEffectsController : MonoBehaviour
                 rig.FollowHeight = true;
                 rig.HeightOffset = sewerHeightOffset;
                 rig.HorizontalLimits = sewerLimits;
+                // The sewer runs past the kitchen's right wall: the kitchen frame bounds do not apply here.
+                rig.KeepFrameInsideLevel = false;
             }
             else
             {
                 rig.FollowHeight = defaultFollow;
                 rig.HeightOffset = defaultOffset;
                 rig.HorizontalLimits = defaultLimits;
+                rig.KeepFrameInsideLevel = defaultKeepFrame;
                 rig.HeightSmoothTime = defaultSmooth;
             }
         }

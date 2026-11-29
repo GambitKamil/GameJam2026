@@ -70,6 +70,10 @@ public static class CorridorCollapseBuilder
         {
             var so = new SerializedObject(cam);
             so.FindProperty("horizontalLimits").vector2Value = new Vector2(-1f, DoorX - 1.2f);
+            // Never show the void past either end of the corridor.
+            so.FindProperty("keepFrameInside").boolValue = true;
+            so.FindProperty("frameLimits").vector2Value = new Vector2(-4.4f, End - 0.1f);
+            so.FindProperty("frameDepths").vector2Value = new Vector2(2.1f, -1.7f);
             so.ApplyModifiedPropertiesWithoutUndo();
         }
         EditorSceneManager.MarkSceneDirty(scene);
@@ -1063,8 +1067,17 @@ public static class CorridorCollapseBuilder
         tm.fontStyle = FontStyle.Bold;
         var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         tm.font = font;
-        go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+        // Depth-tested text (the built-in font material draws through walls); same font texture.
+        var renderer = go.GetComponent<MeshRenderer>();
+        renderer.sharedMaterial = WorldText != null ? WorldText : font.material;
+        // Fit the lettering inside its plate.
+        Bounds b = renderer.bounds;
+        float fit = Mathf.Min(size.x * 0.86f / Mathf.Max(0.001f, b.size.x), size.y * 0.8f / Mathf.Max(0.001f, b.size.y));
+        if (fit < 1f) tm.characterSize *= fit;
     }
+
+    private static Material WorldText =>
+        AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Art/KitchenVentilation/Vent world text.mat");
 
     private static float Range(float a, float b) => a + (float)random.NextDouble() * (b - a);
 

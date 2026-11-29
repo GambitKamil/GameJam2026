@@ -99,7 +99,9 @@ public sealed class GameManager : MonoBehaviour
             return;
         }
 
+        // There is no intro video: Start goes straight into the first level.
         SetState(GameState.Intro);
+        CompleteIntro();
     }
 
     public void CompleteIntro()

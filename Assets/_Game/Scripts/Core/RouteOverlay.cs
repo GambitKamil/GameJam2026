@@ -53,6 +53,7 @@ public sealed partial class RouteOverlay : MonoBehaviour
             game.StateChanged += UpdatePanels;
             game.ProgressChanged += UpdateLevelHud;
             game.LevelCompleted += ShowLevelCompletion;
+            game.SceneReady += HideBackdropOnLoad;
             UpdatePanels(game.State);
         }
 
@@ -71,6 +72,7 @@ public sealed partial class RouteOverlay : MonoBehaviour
         game.StateChanged -= UpdatePanels;
         game.ProgressChanged -= UpdateLevelHud;
         game.LevelCompleted -= ShowLevelCompletion;
+        game.SceneReady -= HideBackdropOnLoad;
         game.FadeChanged -= UpdateFade;
     }
 
@@ -130,7 +132,10 @@ public sealed partial class RouteOverlay : MonoBehaviour
 
     private void UpdatePanels(GameState state)
     {
-        if (state == GameState.Menu || state == GameState.Intro)
+        // Keep the corridor backdrop while the menu fades out into the first level (no flash of the empty Main scene).
+        bool leavingMenu = state == GameState.Transitioning
+            && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == GameManager.MainScene;
+        if (state == GameState.Menu || state == GameState.Intro || leavingMenu)
         {
             menuBackdrop.gameObject.SetActive(true);
             menuMedia.Show();
@@ -168,6 +173,14 @@ public sealed partial class RouteOverlay : MonoBehaviour
                 new GameObject("Route Event System", typeof(EventSystem), typeof(StandaloneInputModule));
             focus.Select();
         }
+    }
+
+    private void HideBackdropOnLoad(string sceneName)
+    {
+        if (sceneName == GameManager.MainScene || menuBackdrop == null)
+            return;
+        menuMedia.Hide();
+        menuBackdrop.gameObject.SetActive(false);
     }
 
     private void UpdateFade(float opacity)

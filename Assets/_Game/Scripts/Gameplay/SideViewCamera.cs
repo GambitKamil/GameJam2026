@@ -46,6 +46,8 @@ public sealed class SideViewCamera : MonoBehaviour
     public bool FollowHeight { get => followHeight; set => followHeight = value; }
     public float HeightSmoothTime { get => heightSmoothTime; set => heightSmoothTime = Mathf.Max(0.01f, value); }
     public Vector2 HorizontalLimits { get => horizontalLimits; set => horizontalLimits = value; }
+    // The frame-inside-the-level check; scripted camera modes (the sewer) can switch it off.
+    public bool KeepFrameInsideLevel { get => keepFrameInside; set => keepFrameInside = value; }
     public float HeightOffset { get => heightOffset; set => heightOffset = value; }
     public float BaseHeight => baseHeight;
     // Added on top of the follow position each frame (camera shake).
@@ -112,9 +114,32 @@ public sealed class SideViewCamera : MonoBehaviour
             position.z = Mathf.SmoothDamp(position.z, baseDepth + target.position.z * depthFollow,
                 ref depthVelocity, smoothTime);
         if (keepFrameInside && view != null)
-            position.x = KeepFrameInside(position);
+            position.x = KeepTargetInFrame(position, KeepFrameInside(position));
         appliedShake = Shake;
         transform.position = position + appliedShake;
+    }
+
+    // The level bounds never push the hero himself out of the picture: where the room is narrower than the
+    // frame at his depth, a sliver of the end is the lesser evil.
+    private float KeepTargetInFrame(Vector3 position, float clampedX)
+    {
+        if (target == null || Mathf.Approximately(clampedX, position.x))
+            return clampedX;
+        const float margin = 0.1f;
+        Vector3 saved = transform.position;
+        Vector3 point = target.position + Vector3.up * 0.9f;
+        transform.position = new Vector3(clampedX, position.y, position.z);
+        float at = view.WorldToViewportPoint(point).x;
+        transform.position = new Vector3(clampedX + 1f, position.y, position.z);
+        float slope = view.WorldToViewportPoint(point).x - at;   // viewport change per metre of camera
+        transform.position = saved;
+        if (Mathf.Abs(slope) < 1e-4f)
+            return clampedX;
+        if (at < margin)
+            return clampedX + (margin - at) / slope;
+        if (at > 1f - margin)
+            return clampedX + (1f - margin - at) / slope;
+        return clampedX;
     }
 
     // Where the four frame corners meet the back wall and the front of the floor; shift the camera (and,
