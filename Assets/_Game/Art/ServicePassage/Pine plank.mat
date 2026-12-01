@@ -68,25 +68,25 @@ Material:
     - _BumpScale: 1
     - _Cutoff: 0.5
     - _DetailNormalMapScale: 1
-    - _DetailStrength: 0.5
+    - _DetailStrength: 0.14
     - _DstBlend: 0
     - _GlossMapScale: 1
-    - _Glossiness: 0.19
+    - _Glossiness: 0.1
     - _GlossyReflections: 1
     - _Metallic: 0
     - _Mode: 0
     - _OcclusionStrength: 1
     - _Parallax: 0.02
-    - _Relief: 0.015840001
+    - _Relief: 0.006
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1
     - _SrcBlend: 1
     - _UVSec: 0
     - _UseSurfaceDetail: 0
-    - _Wear: 0.76
+    - _Wear: 0.28
     - _ZWrite: 1
     m_Colors:
-    - _Color: {r: 0.6901961, g: 0.57254905, b: 0.3882353, a: 1}
+    - _Color: {r: 0.5550407, g: 0.5842534, b: 0.62515116, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

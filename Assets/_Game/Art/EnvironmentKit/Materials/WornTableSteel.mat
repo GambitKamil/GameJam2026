@@ -30,13 +30,13 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _DetailStrength: 0.48
-    - _Glossiness: 0.35
+    - _DetailStrength: 0.14
+    - _Glossiness: 0.1
     - _Metallic: 0.5
-    - _Relief: 0.011
+    - _Relief: 0.006
     - _UseSurfaceDetail: 1
-    - _Wear: 0.55
+    - _Wear: 0.28
     m_Colors:
-    - _Color: {r: 0.41960785, g: 0.45882353, b: 0.43529412, a: 1}
+    - _Color: {r: 0.42634806, g: 0.44878745, b: 0.4802026, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

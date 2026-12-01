@@ -1,0 +1,290 @@
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering.PostProcessing;
+
+// "Concrete & Fog" look (see .studioigor/ART_BIBLE.md). Applies the shared post-processing
+// profile, fog and ambient to the open scene. Gameplay objects are never touched.
+public static class ConcreteFogLook
+{
+    public const string ProfilePath = "Assets/_Game/Art/Look/ConcreteFog_Post.asset";
+    private const string ResourcesPath = "Packages/com.unity.postprocessing/PostProcessing/PostProcessResources.asset";
+    private const string PostLayerName = "PostFX";
+
+    // Fog and ambient: the far wall dissolves into a grey-blue haze, the floor still reads.
+    public static readonly Color FogColor = new Color(0.20f, 0.225f, 0.24f);
+    public static readonly Color AmbientSky = new Color(0.19f, 0.21f, 0.23f);
+    public static readonly Color AmbientEquator = new Color(0.12f, 0.135f, 0.145f);
+    public static readonly Color AmbientGround = new Color(0.045f, 0.05f, 0.055f);
+    public static readonly Color Background = new Color(0.075f, 0.085f, 0.095f);
+    public static readonly Color KeyCool = new Color(0.79f, 0.84f, 0.88f);
+
+    [MenuItem("Tools/Look/Apply Concrete Fog To Open Scene")]
+    public static void ApplyToOpenSceneMenu() => Debug.Log(ApplyToOpenScene());
+
+    public static string ApplyToOpenScene()
+    {
+        PostProcessProfile profile = EnsureProfile();
+        int layer = EnsureLayer();
+
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.Linear;
+        RenderSettings.fogColor = FogColor;
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = AmbientSky;
+        RenderSettings.ambientEquatorColor = AmbientEquator;
+        RenderSettings.ambientGroundColor = AmbientGround;
+
+        SideViewCamera rig = Object.FindFirstObjectByType<SideViewCamera>();
+        Camera cam = rig != null ? rig.GetComponent<Camera>() : Camera.main;
+        if (cam == null)
+            return "no camera";
+
+        // Fog distances follow the camera's distance to the play lane, so every level gets the same depth falloff.
+        float lane = Mathf.Abs(cam.transform.position.z);
+        RenderSettings.fogStartDistance = lane + 1.5f;
+        RenderSettings.fogEndDistance = lane + 14f;
+
+        cam.backgroundColor = Background;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.allowHDR = true;
+
+        var postLayer = cam.GetComponent<PostProcessLayer>();
+        if (postLayer == null)
+            postLayer = cam.gameObject.AddComponent<PostProcessLayer>();
+        postLayer.Init(AssetDatabase.LoadAssetAtPath<PostProcessResources>(ResourcesPath));
+        postLayer.volumeTrigger = cam.transform;
+        postLayer.volumeLayer = 1 << layer;
+        postLayer.antialiasingMode = PostProcessLayer.Antialiasing.SubpixelMorphologicalAntialiasing;
+        postLayer.stopNaNPropagation = true;
+
+        GameObject volumeObject = GameObject.Find("Look Volume");
+        if (volumeObject == null)
+            volumeObject = new GameObject("Look Volume");
+        volumeObject.layer = layer;
+        var volume = volumeObject.GetComponent<PostProcessVolume>();
+        if (volume == null)
+            volume = volumeObject.AddComponent<PostProcessVolume>();
+        volume.isGlobal = true;
+        volume.priority = 0f;
+        volume.sharedProfile = profile;
+
+        // Green-tinted fluorescent lights read as sickly against matte concrete: make them cool white.
+        foreach (Light light in Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            Color c = light.color;
+            if (c.g > c.b && c.g > c.r + 0.05f)
+            {
+                Undo.RecordObject(light, "Concrete Fog light");
+                light.color = KeyCool;
+            }
+        }
+
+        EditorSceneManager.MarkSceneDirty(cam.gameObject.scene);
+        return cam.gameObject.scene.name + ": look applied (fog " + RenderSettings.fogStartDistance.ToString("0.0") + ".." + RenderSettings.fogEndDistance.ToString("0.0") + ")";
+    }
+
+    // Matte concrete: weathered-surface materials lose most of their noise and turn cool grey.
+    // Idempotent: colours keep their luminance and get the same tint every time.
+    public static readonly Color ConcreteTint = new Color(0.95f, 1f, 1.07f);
+
+    [MenuItem("Tools/Look/Apply Matte Concrete To Materials")]
+    public static void ApplyMaterialsMenu() => Debug.Log(ApplyMaterials());
+
+    public static string ApplyMaterials()
+    {
+        int count = 0;
+        foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { "Assets/_Game/Art" }))
+        {
+            var material = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
+            if (material == null || material.shader == null || material.shader.name != "Game Jam/Weathered Surface")
+                continue;
+            Color c = material.GetColor("_Color");
+            float lum = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+            material.SetColor("_Color", new Color(lum * ConcreteTint.r, lum * ConcreteTint.g, lum * ConcreteTint.b, c.a));
+            material.SetFloat("_Wear", 0.28f);
+            material.SetFloat("_Relief", 0.006f);
+            material.SetFloat("_DetailStrength", 0.14f);
+            material.SetFloat("_Glossiness", Mathf.Min(material.GetFloat("_Glossiness"), 0.1f));
+            EditorUtility.SetDirty(material);
+            count++;
+        }
+        AssetDatabase.SaveAssets();
+        return count + " weathered materials set to matte concrete";
+    }
+
+    // ---------- Signature techniques ----------
+
+    private const string HazeTexturePath = "Assets/_Game/Art/Look/HazeGradient.png";
+    private const string HazeMaterialPath = "Assets/_Game/Art/Look/Haze card.mat";
+    private const string BarCookiePath = "Assets/_Game/Art/Look/BarCookie.png";
+
+    // Layered haze: a soft vertical gradient card in front of the back wall (lighter up high),
+    // so the play lane always sits on a lighter background than the hero.
+    public static GameObject PlaceHazeCard(string name, Vector3 center, Vector2 size, float strength)
+    {
+        Material material = EnsureHazeMaterial();
+        GameObject card = GameObject.Find(name);
+        if (card == null)
+        {
+            card = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            card.name = name;
+            Object.DestroyImmediate(card.GetComponent<Collider>());
+        }
+        card.transform.position = center;
+        card.transform.rotation = Quaternion.identity;
+        card.transform.localScale = new Vector3(size.x, size.y, 1f);
+        var renderer = card.GetComponent<MeshRenderer>();
+        renderer.sharedMaterial = material;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        // Strength lives in the shared material (property blocks are not saved with the scene).
+        renderer.SetPropertyBlock(null);
+        material.SetColor("_TintColor", new Color(FogColor.r * 1.6f, FogColor.g * 1.6f, FogColor.b * 1.6f, 0.5f * strength));
+        EditorUtility.SetDirty(material);
+        return card;
+    }
+
+    private static Material EnsureHazeMaterial()
+    {
+        var material = AssetDatabase.LoadAssetAtPath<Material>(HazeMaterialPath);
+        if (material != null)
+            return material;
+        const int w = 4, h = 128;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        for (int y = 0; y < h; y++)
+        {
+            float t = y / (h - 1f);
+            // Clear at the floor, densest a little above head height, fading under the ceiling.
+            float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.05f, 0.6f, t)) * Mathf.SmoothStep(1f, 0.55f, Mathf.InverseLerp(0.75f, 1f, t));
+            for (int x = 0; x < w; x++)
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+        }
+        System.IO.File.WriteAllBytes(HazeTexturePath, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(HazeTexturePath);
+        var importer = (TextureImporter)AssetImporter.GetAtPath(HazeTexturePath);
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.alphaIsTransparency = true;
+        importer.mipmapEnabled = false;
+        importer.SaveAndReimport();
+
+        material = new Material(Shader.Find("Legacy Shaders/Particles/Alpha Blended"));
+        material.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture2D>(HazeTexturePath));
+        material.SetColor("_TintColor", new Color(0.32f, 0.36f, 0.38f, 0.5f));
+        AssetDatabase.CreateAsset(material, HazeMaterialPath);
+        return material;
+    }
+
+    // Bar shadow: a spot cookie of vertical bars — the "under control" motif on floor and wall.
+    public static void ApplyBarCookie(Light light, int bars)
+    {
+        Undo.RecordObject(light, "Bar cookie");
+        light.cookie = EnsureBarCookie(bars);
+        light.shadows = LightShadows.Soft;
+    }
+
+    private static Texture2D EnsureBarCookie(int bars)
+    {
+        string path = BarCookiePath.Replace(".png", "_" + bars + ".png");
+        var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        if (existing != null)
+            return existing;
+        const int size = 256;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float u = x / (size - 1f) * 2f - 1f, v = y / (size - 1f) * 2f - 1f;
+            float radial = Mathf.Clamp01(1f - Mathf.SmoothStep(0.55f, 1f, Mathf.Sqrt(u * u + v * v)));
+            float phase = Mathf.Repeat((u + 1f) * 0.5f * bars, 1f);
+            // Dark band around each bar edge of the cell (phase near 0/1), lit gap in between.
+            float bar = Mathf.Lerp(1f, 0.08f, Mathf.SmoothStep(0.74f, 0.86f, Mathf.Abs(phase - 0.5f) * 2f));
+            float value = radial * bar;
+            tex.SetPixel(x, y, new Color(value, value, value, value));
+        }
+        System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(path);
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        importer.textureType = TextureImporterType.Cookie;
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.alphaSource = TextureImporterAlphaSource.FromGrayScale;
+        importer.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    private static int EnsureLayer()
+    {
+        int existing = LayerMask.NameToLayer(PostLayerName);
+        if (existing >= 0)
+            return existing;
+        var tagManager = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset")[0]);
+        SerializedProperty layers = tagManager.FindProperty("layers");
+        for (int i = 8; i < layers.arraySize; i++)
+        {
+            SerializedProperty slot = layers.GetArrayElementAtIndex(i);
+            if (string.IsNullOrEmpty(slot.stringValue))
+            {
+                slot.stringValue = PostLayerName;
+                tagManager.ApplyModifiedProperties();
+                return i;
+            }
+        }
+        throw new System.InvalidOperationException("No free layer for " + PostLayerName);
+    }
+
+    // Creates the shared profile once; after that it is tuned as an asset (one place for all levels).
+    public static PostProcessProfile EnsureProfile()
+    {
+        var profile = AssetDatabase.LoadAssetAtPath<PostProcessProfile>(ProfilePath);
+        if (profile != null)
+            return profile;
+
+        System.IO.Directory.CreateDirectory("Assets/_Game/Art/Look");
+        profile = ScriptableObject.CreateInstance<PostProcessProfile>();
+        AssetDatabase.CreateAsset(profile, ProfilePath);
+
+        var grading = profile.AddSettings<ColorGrading>();
+        grading.gradingMode.Override(GradingMode.HighDefinitionRange);
+        grading.tonemapper.Override(Tonemapper.ACES);
+        grading.postExposure.Override(0.55f);
+        grading.temperature.Override(-6f);
+        grading.saturation.Override(-22f);
+        grading.contrast.Override(12f);
+        grading.lift.Override(new Vector4(0.96f, 1f, 1.03f, 0f));
+        grading.gamma.Override(new Vector4(0.98f, 1f, 1.02f, 0f));
+        grading.gain.Override(new Vector4(1f, 1f, 0.99f, 0f));
+
+        var bloom = profile.AddSettings<Bloom>();
+        bloom.intensity.Override(1.4f);
+        bloom.threshold.Override(1.05f);
+        bloom.softKnee.Override(0.6f);
+        bloom.diffusion.Override(7.5f);
+
+        var ao = profile.AddSettings<AmbientOcclusion>();
+        ao.mode.Override(AmbientOcclusionMode.MultiScaleVolumetricObscurance);
+        ao.intensity.Override(0.55f);
+        ao.thicknessModifier.Override(1.2f);
+        ao.color.Override(new Color(0.02f, 0.025f, 0.03f));
+
+        var vignette = profile.AddSettings<Vignette>();
+        vignette.intensity.Override(0.34f);
+        vignette.smoothness.Override(0.45f);
+        vignette.color.Override(new Color(0.01f, 0.012f, 0.016f));
+
+        var grain = profile.AddSettings<Grain>();
+        grain.intensity.Override(0.16f);
+        grain.size.Override(0.9f);
+        grain.lumContrib.Override(0.7f);
+
+        EditorUtility.SetDirty(profile);
+        foreach (var setting in profile.settings)
+        {
+            setting.name = setting.GetType().Name;
+            AssetDatabase.AddObjectToAsset(setting, profile);
+        }
+        AssetDatabase.SaveAssets();
+        return profile;
+    }
+}

@@ -22,14 +22,20 @@ Material:
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _SurfaceDetail:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Glossiness: 0.46
+    - _DetailStrength: 0.14
+    - _Glossiness: 0.1
     - _Metallic: 0
-    - _Relief: 0.008
-    - _Wear: 0.55
+    - _Relief: 0.006
+    - _UseSurfaceDetail: 0
+    - _Wear: 0.28
     m_Colors:
-    - _Color: {r: 0.6156863, g: 0.61960787, b: 0.56078434, a: 1}
+    - _Color: {r: 0.58380073, g: 0.6145271, b: 0.657544, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
