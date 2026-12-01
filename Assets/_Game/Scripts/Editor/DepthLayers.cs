@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -32,6 +33,7 @@ public static class DepthLayers
         public bool keepClearOfProps = true;   // no window where something hangs on the wall
         public int lightEvery = 2;        // a window light on every n-th window
         public int maxLights = 4;
+        public bool foreground = true;    // dark pipe, columns and chains between camera and lane
     }
 
     [MenuItem("Tools/Look/Depth Layers: Build For Open Scene")]
@@ -49,7 +51,7 @@ public static class DepthLayers
                 sections = new[]
                 {
                     // Cell block stretch: the long collider wall is cut into bays around the door and signs.
-                    new Section { fromX = 4f, toX = 33.5f, openColliderWalls = true, sceneMaterial = true, sill = 1.6f, lightEvery = 1, maxLights = 2 },
+                    new Section { fromX = 4f, toX = 33.5f, openColliderWalls = true, sceneMaterial = true, sill = 1.75f, lintelGap = 0.35f, lightEvery = 1, maxLights = 2 },
                     new Section { fromX = 37.5f, toX = 77.5f, keepClearOfProps = false },   // approved look-dev stretch
                 };
                 farClip = 160f;
@@ -61,17 +63,11 @@ public static class DepthLayers
                     new Section
                     {
                         fromX = 1f, toX = 44f, wallNames = new[] { "Back plaster beyond service door", "Concrete rear wall" },
-                        openColliderWalls = true, sceneMaterial = true, bayWidth = 3.2f, sill = 2.45f, lintelGap = 0.32f,
+                        openColliderWalls = true, sceneMaterial = true, bayWidth = 3.2f, sill = 2.3f, lintelGap = 0.3f, foreground = false,
                         barStep = 0.2f, hall = false, yard = true, cutHaze = false, lightEvery = 3, maxLights = 2,
                     },
                 };
                 farClip = 200f;
-                break;
-            case "Kitchen_Ventilation":
-                // The service corridor is dressed edge to edge (vents, gauges, conduits): no openings,
-                // only the foreground silhouettes and dust.
-                sections = new[] { new Section { fromX = -1f, toX = 31f, wallNames = new string[0], hall = false, cutHaze = false } };
-                farClip = 60f;
                 break;
             default:
                 return "depth layers: no settings for scene " + scene;
@@ -128,7 +124,7 @@ public static class DepthLayers
             BuildDust(s, root.transform);
             if (s.hall) hallSpan = Span(hallSpan, s);
             if (s.yard) yardSpan = Span(yardSpan, s);
-            all = Span(all, s);
+            if (s.foreground) all = Span(all, s);
         }
         if (hallSpan != null) BuildHall(hallSpan, root.transform);
         if (yardSpan != null)
@@ -137,7 +133,8 @@ public static class DepthLayers
             BuildSky(yardSpan, root.transform);
         }
         CutHaze(sections, root.transform);
-        BuildForeground(all, root.transform);
+        if (sections.Any(x => x.foreground))
+            BuildForeground(all, root.transform);
         return report;
     }
 
