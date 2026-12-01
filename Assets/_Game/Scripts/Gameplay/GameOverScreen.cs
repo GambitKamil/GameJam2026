@@ -3,20 +3,17 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Every defeat ends the same way: the picture sinks to black, GAME OVER, and the level starts again from
-// its beginning. The start of each level is the only save point.
+// Every defeat ends the same way: the picture sinks to black (no caption) and the level starts again from
+// its beginning (the corridor guard uses ScreenBlackout and its own checkpoints instead).
 public sealed class GameOverScreen : MonoBehaviour
 {
     private const float FadeSeconds = 0.8f;
-    private const float TitleSeconds = 0.7f;
-    private const float HoldSeconds = 1.6f;
+    private const float HoldSeconds = 0.9f;
 
     private static GameOverScreen instance;
     public static bool Showing => instance != null;
 
     private Image black;
-    private Text title;
-    private Text subtitle;
 
     // Safe to call more than once: only the first defeat counts.
     public static void Show()
@@ -50,28 +47,6 @@ public sealed class GameOverScreen : MonoBehaviour
         Stretch(black.rectTransform);
         black.color = new Color(0f, 0f, 0f, 0f);
         black.raycastTarget = true;   // swallow clicks while it plays
-
-        Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        title = MakeText("GAME OVER", 96, new Color(0.84f, 0.82f, 0.78f, 0f), font, new Vector2(0f, 30f));
-        title.fontStyle = FontStyle.Bold;
-        subtitle = MakeText("Back to the start of the level", 26, new Color(0.62f, 0.62f, 0.6f, 0f), font, new Vector2(0f, -52f));
-    }
-
-    private Text MakeText(string text, int size, Color color, Font font, Vector2 offset)
-    {
-        var label = new GameObject(text, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-        label.transform.SetParent(transform, false);
-        var rect = label.rectTransform;
-        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(1400f, 160f);
-        rect.anchoredPosition = offset;
-        label.font = font;
-        label.fontSize = size;
-        label.alignment = TextAnchor.MiddleCenter;
-        label.color = color;
-        label.text = text;
-        label.raycastTarget = false;
-        return label;
     }
 
     private static void Stretch(RectTransform rect)
@@ -89,15 +64,6 @@ public sealed class GameOverScreen : MonoBehaviour
             yield return null;
         }
         SetAlpha(black, 1f);
-        for (float t = 0f; t < TitleSeconds; t += Time.unscaledDeltaTime)
-        {
-            float k = t / TitleSeconds;
-            SetAlpha(title, k);
-            SetAlpha(subtitle, Mathf.Clamp01(k * 1.4f - 0.4f));
-            yield return null;
-        }
-        SetAlpha(title, 1f);
-        SetAlpha(subtitle, 1f);
         yield return new WaitForSecondsRealtime(HoldSeconds);
         Restart();
     }

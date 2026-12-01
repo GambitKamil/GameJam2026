@@ -4,6 +4,8 @@ using UnityEngine.SceneManagement;
 
 // Night corridor: slip past the torch patrol, push the service cart onto the floor plate
 // to hold the gate open, and leave through the kitchen door.
+// Seen in the torch for about a second, the guard drops his round and runs the prisoner down; caught,
+// he is beaten, the screen goes black and he is back at the last save (level start or the held gate).
 [DefaultExecutionOrder(50)]
 public sealed class PassageEscape : MonoBehaviour
 {
@@ -21,8 +23,15 @@ public sealed class PassageEscape : MonoBehaviour
     [SerializeField] private float exposureFall = 1.6f;
     [SerializeField] private float suspicious = 0.38f;
     [SerializeField] private float closeRange = 2.4f;
-
-    private const float DetectionSeconds = 3f;
+    [Header("Chase and beating")]
+    [Tooltip("Seconds in the beam before the guard gives chase.")]
+    [SerializeField, Min(0.1f)] private float spotSeconds = 1.1f;
+    [Tooltip("Guard run speed, m/s. Faster than the prisoner's 3.5 walk, so running away only buys time.")]
+    [SerializeField, Min(0.5f)] private float chaseSpeed = 4.6f;
+    [SerializeField] private float chaseStartDelay = 0.35f;
+    [SerializeField] private float catchRange = 0.95f;
+    [SerializeField, Min(1)] private int blows = 3;
+    [SerializeField] private float blowInterval = 0.85f;
 
     private CellMotion motion;
     private PrisonerAnimatorBridge prisoner;
@@ -48,6 +57,14 @@ public sealed class PassageEscape : MonoBehaviour
     private PrisonSfx riserSound;
     private AudioClip detectionRiser;
     private bool riserTriggered;
+    private PrisonSfx hitSound;
+    private AudioClip[] hitClips;
+    private AudioClip[] fallClips;
+    private int nextHit;
+    private bool guardChasing;
+    private float guardX;
+    private float chaseDelay;
+    private bool beaten;
 
     private float Grip => cart.HalfLength + 0.34f;
 
@@ -66,6 +83,13 @@ public sealed class PassageEscape : MonoBehaviour
         start = checkpoint = body.position;
         checkpointCart = cart.X;
         cart.IgnorePlayer(player.GetComponent<Collider>());
+        // No suspicion ring over the guard: the red screen edge is the only warning.
+        if (meter != null)
+        {
+            meter.Level = 0f;
+            meter.enabled = false;
+            meter = null;
+        }
     }
 
     private void Start()
@@ -73,6 +97,9 @@ public sealed class PassageEscape : MonoBehaviour
         ambience = PrisonAmbience.Play(transform, ventilationLevel: 0.42f, tensionLevel: 0.28f);
         riserSound = PrisonSfx.Create(transform, "Detection riser");
         detectionRiser = PrisonSfx.Load("DetectionRiser");
+        hitSound = PrisonSfx.Create(player.transform, "Beating");
+        hitClips = PrisonSfx.LoadAll("Hits");
+        fallClips = PrisonSfx.LoadAll("Landing");
     }
 
     private void Update()
@@ -99,8 +126,10 @@ public sealed class PassageEscape : MonoBehaviour
 
         noteTime -= dt;
         heardCooldown -= dt;
+        if (beaten) return;
         if (ChaseActive)
         {
+            guardChasing = false;   // the collapse owns the guard now
             Release();
             exposure = 0f;
             ResetRiser();
@@ -112,8 +141,9 @@ public sealed class PassageEscape : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.E)) ToggleCart();
             if (holding) motion.SetHandTarget(cart.Handle(side), 1f);
 
-            UpdateExposure(dt);
-            if (lostTime > 0f) return;
+            if (guardChasing) UpdateGuardChase(dt);
+            else UpdateExposure(dt);
+            if (lostTime > 0f || beaten) return;
         }
 
         if (gate.CartOnPlate && !checkpointGate)
@@ -178,7 +208,7 @@ public sealed class PassageEscape : MonoBehaviour
         float toPlayer = player.transform.position.x - guard.transform.position.x;
         bool directlyAhead = !crouched && Mathf.Abs(toPlayer) < closeRange && toPlayer * guard.Forward.x > 0f;
         bool visible = guard.CanSeePlayer(target, body, directlyAhead);
-        exposure = Mathf.MoveTowards(exposure, visible ? 1f : 0f, visible ? dt / DetectionSeconds : dt * exposureFall);
+        exposure = Mathf.MoveTowards(exposure, visible ? 1f : 0f, visible ? dt / spotSeconds : dt * exposureFall);
 
         // He looks harder at a shape that keeps showing in the beam.
         if (visible && exposure >= suspicious && heardCooldown <= 0f)
@@ -196,11 +226,74 @@ public sealed class PassageEscape : MonoBehaviour
             Note("The cart rattles", 1.2f);
         }
 
-        if (meter != null) meter.Level = exposure;
         if (vignette != null) vignette.Level = exposure;
         UpdateRiser();
-        if (exposure >= 1f) Fail("Spotted", caught: true);
+        if (exposure >= 1f) StartGuardChase();
         else if (body.position.y < -0.15f) Fail("Watch your footing");
+    }
+
+    // He saw us: the round is over, he comes running.
+    private void StartGuardChase()
+    {
+        guardChasing = true;
+        guardX = guard.transform.position.x;
+        chaseDelay = chaseStartDelay;
+        Release();
+        ambience.DuckTension(true);
+        if (vignette != null) vignette.Level = 1f;
+        guard.Chase(guardX, player.transform.position + Vector3.up * 1.0f);
+    }
+
+    private void UpdateGuardChase(float dt)
+    {
+        Vector3 target = player.transform.position + Vector3.up * 1.0f;
+        float heroX = body.position.x;
+        chaseDelay -= dt;
+        if (chaseDelay <= 0f)
+            guardX = Mathf.MoveTowards(guardX, heroX - Mathf.Sign(heroX - guardX) * catchRange * 0.8f, chaseSpeed * dt);
+        guard.Chase(guardX, target);
+        if (vignette != null) vignette.Level = 1f;
+        if (Mathf.Abs(heroX - guardX) <= catchRange)
+            StartCoroutine(Beating(Mathf.Sign(heroX - guardX)));
+        else if (body.position.y < -0.15f) Fail("Watch your footing");
+    }
+
+    // Caught: he swings the baton, the prisoner reels and goes down, then black.
+    private IEnumerator Beating(float side)
+    {
+        beaten = true;
+        guardChasing = false;
+        Freeze(true);
+        motion.Face(side > 0f ? -1 : 1);
+        for (int i = 0; i < blows; i++)
+        {
+            guard.Strike();
+            yield return new WaitForSeconds(blowInterval * 0.45f);   // the baton comes down
+            if (hitClips.Length > 0)
+                hitSound.PlayNext(hitClips, ref nextHit, 0.95f);
+            SideViewCamera cam = view != null ? view.GetComponent<SideViewCamera>() : null;
+            if (cam != null) cam.Shake = Vector3.up * 0.05f;
+            if (prisoner != null)
+            {
+                if (i < blows - 1)
+                {
+                    prisoner.BeginOverride("Fear", 1.4f, blend: 0.08f);
+                    prisoner.SetOverridePose(side > 0f ? -1 : 1, -6f - 4f * i);
+                }
+                else
+                {
+                    prisoner.BeginOverride("Fall_Start", 1.1f, blend: 0.1f);
+                    prisoner.SetOverridePose(side > 0f ? -1 : 1, 0f);
+                }
+            }
+            yield return new WaitForSeconds(0.08f);
+            if (cam != null) cam.Shake = Vector3.zero;
+            yield return new WaitForSeconds(blowInterval * 0.55f - 0.08f);
+        }
+        if (fallClips.Length > 0)
+            hitSound.PlayNext(fallClips, ref nextHit, 1f);
+        guard.Striking = false;
+        ScreenBlackout.Play(0.7f, 0.6f, 0.8f, Restore);
     }
 
     private void UpdateRiser()
@@ -299,15 +392,17 @@ public sealed class PassageEscape : MonoBehaviour
             ambience.DuckTension(true);
         else
             ResetRiser();
-        Note(reason, lostTime);
-        // GAME OVER and the level starts again from its beginning; no mid-level checkpoint restore.
+        // No caption and no GAME OVER: black, then the last save.
         lostTime = float.PositiveInfinity;
-        GameOverScreen.Show();
+        ScreenBlackout.Play(0.8f, 0.5f, 0.8f, Restore);
     }
 
     private void Restore()
     {
         escaped = false;
+        beaten = guardChasing = false;
+        guard.Striking = false;
+        prisoner?.EndOverride();
         lostTime = exposure = noteTime = 0f;
         heardCooldown = 0.5f;
         ResetRiser();
@@ -339,7 +434,7 @@ public sealed class PassageEscape : MonoBehaviour
     private string Prompt()
     {
         if (enteringKitchen) return null;
-        if (lostTime > 0f) return note;
+        if (lostTime > 0f || beaten || guardChasing) return null;
         if (escaped) return GameManager.Instance == null ? "Corridor cleared     /     R   Play again" : null;
         if (ChaseActive) return null;
         if (holding && gate.CartOnPlate) return "E   Release cart to pass the gate";

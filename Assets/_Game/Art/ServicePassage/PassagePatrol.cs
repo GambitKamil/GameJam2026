@@ -52,6 +52,15 @@ public sealed class PassagePatrol : MonoBehaviour
     private float chaseTravel;
 
     public bool Chasing => chasing;
+    // Set by the level while the guard beats a caught prisoner: the animator plays the strike.
+    public bool Striking { get; set; }
+    public int Strikes { get; private set; }
+
+    public void Strike()
+    {
+        Striking = true;
+        Strikes++;
+    }
     public bool Searching { get; private set; }
     public bool Paused { get; private set; }
     public Vector3 Forward => torch.transform.forward;
@@ -79,6 +88,7 @@ public sealed class PassagePatrol : MonoBehaviour
     {
         footstepSound.Stop();
         chasing = false;
+        Striking = false;
         float span = rightEnd - leftEnd;
         distance = Mathf.Clamp(rightEnd - x, 0f, span);
         direction = facing = distance < span ? -1f : 1f;
