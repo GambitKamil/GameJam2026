@@ -66,8 +66,10 @@ public sealed class AlarmController : MonoBehaviour
             siren.Play();
         }
         yield return new WaitForSeconds(caughtHoldSeconds);
-        // Spotted: GAME OVER, back to the start of the level (no mid-level checkpoints).
-        GameOverScreen.Show();
+        // Spotted: a plain black screen (no caption) and back to the last checkpoint.
+        yield return checkpoints.Respawn();
+        if (siren != null) siren.Stop();
+        Raised = false;
     }
 
     public void StartStoryAlarm()

@@ -217,7 +217,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
         StartCoroutine(GameOverAfter(1.6f));
     }
 
-    // Any defeat: a beat to see what happened, then GAME OVER and the level restarts from its beginning.
+    // Any defeat: a beat to see what happened, then black and the level restarts from its beginning (its save).
     private IEnumerator GameOverAfter(float seconds)
     {
         yield return new WaitForSeconds(seconds);
@@ -745,10 +745,9 @@ public sealed partial class FreezerEscape : MonoBehaviour
 
     private string Hint()
     {
-        if (phase == Phase.Frozen)
-            return GameOverScreen.Showing ? string.Empty : "Too cold";
-        if (phase == Phase.Caught)
-            return GameOverScreen.Showing ? string.Empty : caughtReason ?? "Caught by the cook";
+        // A defeat has no caption: the picture just goes black and the level starts again.
+        if (phase == Phase.Frozen || phase == Phase.Caught)
+            return string.Empty;
         if (phase == Phase.Blackout)
             return BlackoutHint();
         if (phase == Phase.Escaped)

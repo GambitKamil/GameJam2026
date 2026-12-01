@@ -3,14 +3,15 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Every defeat ends the same way: the picture sinks to black, GAME OVER, and the level starts again from
-// its beginning. A level with a checkpoint (the cell after its gate) asks for Retry instead and reloads
+// Every defeat ends the same way: the picture sinks to black (no caption) and the level starts again from
+// its beginning (the corridor guard uses ScreenBlackout and its own checkpoints instead).
+// The cell after its gate is the exception: it asks for Retry (GAME OVER and a Retry button) and reloads
 // into its checkpoint (CellCheckpointController).
 public sealed class GameOverScreen : MonoBehaviour
 {
     private const float FadeSeconds = 0.8f;
+    private const float HoldSeconds = 0.9f;
     private const float TitleSeconds = 0.7f;
-    private const float HoldSeconds = 1.6f;
 
     private static GameOverScreen instance;
     public static bool Showing => instance != null;
@@ -22,13 +23,13 @@ public sealed class GameOverScreen : MonoBehaviour
     private Image retryFill;
     private Text retryLabel;
     private bool retry;
-    private string subtitleText = "Back to the start of the level";
+    private string subtitleText;
 
     // Safe to call more than once: only the first defeat counts.
     public static void Show() => Show(false, null);
 
-    // retry: wait on a Retry button (a tap, a click, or R / Enter / Space) instead of restarting by itself.
-    // A level with a checkpoint (the cell after its gate) passes its own subtitle.
+    // retry: GAME OVER, then wait on a Retry button (a tap, a click, or R / Enter / Space) instead of
+    // restarting by itself.
     public static void Show(bool retry, string subtitle)
     {
         if (instance != null)
@@ -36,8 +37,7 @@ public sealed class GameOverScreen : MonoBehaviour
         var go = new GameObject("Game Over");
         instance = go.AddComponent<GameOverScreen>();
         instance.retry = retry;
-        if (!string.IsNullOrEmpty(subtitle))
-            instance.subtitleText = subtitle;
+        instance.subtitleText = subtitle;
         instance.Build();
         instance.StartCoroutine(instance.Run());
     }
@@ -63,13 +63,13 @@ public sealed class GameOverScreen : MonoBehaviour
         Stretch(black.rectTransform);
         black.color = new Color(0f, 0f, 0f, 0f);
         black.raycastTarget = true;   // swallow clicks while it plays
+        if (!retry)
+            return;
 
         Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         title = MakeText("GAME OVER", 96, new Color(0.84f, 0.82f, 0.78f, 0f), font, new Vector2(0f, 30f));
         title.fontStyle = FontStyle.Bold;
-        subtitle = MakeText(subtitleText, 26, new Color(0.62f, 0.62f, 0.6f, 0f), font, new Vector2(0f, -52f));
-        if (!retry)
-            return;
+        subtitle = MakeText(subtitleText ?? "", 26, new Color(0.62f, 0.62f, 0.6f, 0f), font, new Vector2(0f, -52f));
 
         // A thumb-sized Retry bar under the title, inside the safe area on every iPhone.
         retryButton = new GameObject("Retry", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -121,6 +121,13 @@ public sealed class GameOverScreen : MonoBehaviour
             yield return null;
         }
         SetAlpha(black, 1f);
+        if (!retry)
+        {
+            yield return new WaitForSecondsRealtime(HoldSeconds);
+            Restart();
+            yield break;
+        }
+
         for (float t = 0f; t < TitleSeconds; t += Time.unscaledDeltaTime)
         {
             float k = t / TitleSeconds;
@@ -130,13 +137,6 @@ public sealed class GameOverScreen : MonoBehaviour
         }
         SetAlpha(title, 1f);
         SetAlpha(subtitle, 1f);
-        if (!retry)
-        {
-            yield return new WaitForSecondsRealtime(HoldSeconds);
-            Restart();
-            yield break;
-        }
-
         for (float t = 0f; t < 0.4f; t += Time.unscaledDeltaTime)
         {
             SetRetryAlpha(t / 0.4f, false);
@@ -146,8 +146,8 @@ public sealed class GameOverScreen : MonoBehaviour
         bool pressedInside = false;
         while (true)
         {
-            bool down = false, up = false;
-            Vector2 at = default;
+            bool down, up;
+            Vector2 at;
             if (Input.touchCount > 0)
             {
                 Touch touch = Input.GetTouch(0);

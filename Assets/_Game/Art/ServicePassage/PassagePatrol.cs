@@ -52,6 +52,28 @@ public sealed class PassagePatrol : MonoBehaviour
     private float chaseTravel;
 
     public bool Chasing => chasing;
+    // Set by the level while the guard beats a caught prisoner: the animator plays the strike.
+    public bool Striking { get; set; }
+    public int Strikes { get; private set; }
+
+    public void Strike()
+    {
+        Striking = true;
+        Strikes++;
+    }
+
+    // Kicks at a prisoner on the floor: the animator bridge swings the right leg.
+    public bool Kicking { get; set; }
+    // While chasing: step off his lane toward the camera by this much (to stand over a prisoner on the floor).
+    public float ChaseDepth { get; set; }
+    public int Kicks { get; private set; }
+
+    public void Kick()
+    {
+        Striking = false;
+        Kicking = true;
+        Kicks++;
+    }
     public bool Searching { get; private set; }
     public bool Paused { get; private set; }
     public Vector3 Forward => torch.transform.forward;
@@ -79,6 +101,9 @@ public sealed class PassagePatrol : MonoBehaviour
     {
         footstepSound.Stop();
         chasing = false;
+        Striking = false;
+        Kicking = false;
+        ChaseDepth = 0f;
         float span = rightEnd - leftEnd;
         distance = Mathf.Clamp(rightEnd - x, 0f, span);
         direction = facing = distance < span ? -1f : 1f;
@@ -238,7 +263,7 @@ public sealed class PassagePatrol : MonoBehaviour
     private void Pose()
     {
         float span = rightEnd - leftEnd;
-        transform.position = chasing ? new Vector3(chaseX, lane.y, lane.z)
+        transform.position = chasing ? new Vector3(chaseX, lane.y, lane.z + ChaseDepth)
             : new Vector3(rightEnd - Mathf.PingPong(distance, span), lane.y, lane.z);
         transform.rotation = Quaternion.Euler(0f, facing < 0f ? 180f : 0f, 0f);
         float step = Mathf.Sin((chasing ? chaseTravel : distance) * StridePhasePerMeter) * gait;

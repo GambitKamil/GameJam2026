@@ -1027,11 +1027,7 @@ public sealed class CorridorCollapse : MonoBehaviour
             GUI.color = c;
         }
         if (deathReason != null)
-        {
-            big.fontSize = Mathf.RoundToInt(30f * scale);
-            GUI.Label(new Rect(0, Screen.height * 0.42f, Screen.width, 60f * scale), deathReason, big);
-            return;
-        }
+            return;   // a death is just black, no caption: the fade and the last checkpoint say it
         if (!SideViewPlayer.CanReadInput) return;
         string message = Prompt(out bool alarm);
         if (message == null) return;
