@@ -119,6 +119,114 @@ public static class ConcreteFogLook
     private const string HazeMaterialPath = "Assets/_Game/Art/Look/Haze card.mat";
     private const string BarCookiePath = "Assets/_Game/Art/Look/BarCookie.png";
 
+    // ---------- Lamp pool: fixture + dust beam + floor pool + wall wash + one cheap spot ----------
+    // Fakes carry most of the look: long floors are one mesh and only get 4 pixel lights.
+
+    private const string BeamMaterialPath = "Assets/_Game/Art/Look/Beam cool.mat";
+    private const string PoolMaterialPath = "Assets/_Game/Art/Look/Floor pool cool.mat";
+    private const string PoolTexturePath = "Assets/_Game/Art/Look/RadialPool.png";
+    private const string WallWashPath = "Assets/_Game/Art/ServicePassage/Wall wash.mat";
+    private const string IronPath = "Assets/_Game/Art/EnvironmentKit/Materials/Iron.mat";
+    private const string BulbPath = "Assets/_Game/Art/EnvironmentKit/Materials/Bulb.mat";
+
+    public static GameObject PlaceLampPool(string name, Vector3 lamp, float floorY, float backWallZ, float strength)
+    {
+        GameObject root = GameObject.Find(name);
+        if (root != null)
+            Object.DestroyImmediate(root);
+        root = new GameObject(name);
+        root.transform.position = lamp;
+
+        // Fixture: a dark conical shade on a short rod with a bright bulb (bloom catches it).
+        MakePart(PrimitiveType.Cylinder, "Rod", root.transform, new Vector3(0f, 0.35f, 0f), new Vector3(0.025f, 0.35f, 0.025f), Quaternion.identity, IronPath);
+        MakePart(PrimitiveType.Cylinder, "Shade", root.transform, new Vector3(0f, 0.02f, 0f), new Vector3(0.42f, 0.06f, 0.42f), Quaternion.identity, IronPath);
+        MakePart(PrimitiveType.Sphere, "Bulb", root.transform, new Vector3(0f, -0.06f, 0f), new Vector3(0.14f, 0.1f, 0.14f), Quaternion.identity, BulbPath);
+
+        float length = lamp.y - floorY + 0.25f;
+        GameObject beam = MakePart(PrimitiveType.Cube, "Dust beam", root.transform, new Vector3(0f, -length * 0.5f + 0.05f, 0f),
+            new Vector3(length * 1.05f, length * 1.05f, length), Quaternion.LookRotation(Vector3.down, Vector3.forward), null);
+        beam.GetComponent<MeshRenderer>().sharedMaterial = EnsureBeamMaterial(strength);
+
+        GameObject pool = MakePart(PrimitiveType.Quad, "Floor pool", root.transform, new Vector3(0f, floorY - lamp.y + 0.012f, 0f),
+            new Vector3(length * 1.25f, length * 0.8f, 1f), Quaternion.Euler(90f, 0f, 0f), null);
+        pool.GetComponent<MeshRenderer>().sharedMaterial = EnsurePoolMaterial();
+
+        GameObject wash = MakePart(PrimitiveType.Quad, "Wall wash", root.transform, new Vector3(0f, -length * 0.45f, backWallZ - lamp.z - 0.06f),
+            new Vector3(length * 1.1f, length * 1.05f, 1f), Quaternion.identity, WallWashPath);
+
+        var spot = new GameObject("Spot").AddComponent<Light>();
+        spot.transform.SetParent(root.transform, false);
+        spot.transform.localPosition = new Vector3(0f, -0.1f, 0f);
+        spot.transform.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+        spot.type = LightType.Spot;
+        spot.color = KeyCool;
+        spot.intensity = 2.2f * strength;
+        spot.range = length + 1.5f;
+        spot.spotAngle = 70f;
+        spot.shadows = LightShadows.None;
+        return root;
+    }
+
+    private static GameObject MakePart(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, Quaternion rotation, string materialPath)
+    {
+        GameObject part = GameObject.CreatePrimitive(type);
+        part.name = name;
+        Object.DestroyImmediate(part.GetComponent<Collider>());
+        part.transform.SetParent(parent, false);
+        part.transform.localPosition = localPos;
+        part.transform.rotation = rotation;
+        part.transform.localScale = scale;
+        var renderer = part.GetComponent<MeshRenderer>();
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        if (materialPath != null)
+            renderer.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+        return part;
+    }
+
+    private static Material EnsureBeamMaterial(float strength)
+    {
+        var material = AssetDatabase.LoadAssetAtPath<Material>(BeamMaterialPath);
+        if (material == null)
+        {
+            material = new Material(Shader.Find("Game Jam/Dust in lamplight"));
+            AssetDatabase.CreateAsset(material, BeamMaterialPath);
+        }
+        material.SetColor("_Color", new Color(0.78f, 0.85f, 0.93f, 1f));
+        material.SetFloat("_Intensity", 1.25f);
+        material.SetFloat("_NoiseStrength", 0.5f);
+        material.SetFloat("_Drift", 0.18f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    private static Material EnsurePoolMaterial()
+    {
+        var material = AssetDatabase.LoadAssetAtPath<Material>(PoolMaterialPath);
+        if (material != null)
+            return material;
+        const int size = 128;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float u = x / (size - 1f) * 2f - 1f, v = y / (size - 1f) * 2f - 1f;
+            float a = Mathf.Pow(Mathf.Clamp01(1f - Mathf.Sqrt(u * u + v * v)), 1.6f);
+            tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+        }
+        System.IO.File.WriteAllBytes(PoolTexturePath, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(PoolTexturePath);
+        var importer = (TextureImporter)AssetImporter.GetAtPath(PoolTexturePath);
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.alphaIsTransparency = true;
+        importer.SaveAndReimport();
+        material = new Material(Shader.Find("Game Jam/Additive glare"));
+        material.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture2D>(PoolTexturePath));
+        material.SetColor("_Color", new Color(0.62f, 0.68f, 0.75f, 0.32f));
+        AssetDatabase.CreateAsset(material, PoolMaterialPath);
+        return material;
+    }
+
     // Layered haze: a soft vertical gradient card in front of the back wall (lighter up high),
     // so the play lane always sits on a lighter background than the hero.
     public static GameObject PlaceHazeCard(string name, Vector3 center, Vector2 size, float strength)
