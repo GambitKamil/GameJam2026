@@ -52,6 +52,9 @@ public sealed class FeelTuningPanel : MonoBehaviour
             GUILayout.Label("Camera");
             follow.SmoothTime = Slider("Follow lag", follow.SmoothTime, 0.02f, 1f);
             follow.LookAhead = Slider("Look ahead", follow.LookAhead, 0f, 3f);
+            follow.LookAheadEase = Slider("Lead ease", follow.LookAheadEase, 0.05f, 1.5f);
+            follow.LandingKick = Slider("Land kick", follow.LandingKick, 0f, 0.04f);
+            follow.Drift = Slider("Handheld", follow.Drift, 0f, 0.08f);
         }
         GUI.DragWindow();
     }

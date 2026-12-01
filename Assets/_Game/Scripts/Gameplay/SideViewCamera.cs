@@ -10,7 +10,19 @@ public sealed class SideViewCamera : MonoBehaviour
 
     [SerializeField] private float horizontalOffset;
     [SerializeField, Min(0f)] private float lookAhead;
-    [SerializeField, Min(0.01f)] private float lookAheadTurnTime = 0.08f;
+    [Tooltip("Look-ahead grows with speed: full at this speed, a part of it while standing.")]
+    [SerializeField, Min(0.1f)] private float lookAheadFullSpeed = 2.6f;
+    [SerializeField, Range(0f, 1f)] private float lookAheadAtRest = 0.4f;
+    [Tooltip("How slowly the look-ahead swings when the hero turns or stops, seconds.")]
+    [SerializeField, Min(0.01f)] private float lookAheadEase = 0.55f;
+
+    [Header("Weight")]
+    [Tooltip("Camera drop (m) per m/s of fall speed when the hero lands hard.")]
+    [SerializeField, Range(0f, 0.04f)] private float landingKick = 0.014f;
+    [SerializeField, Range(0f, 0.3f)] private float maxLandingKick = 0.12f;
+    [Tooltip("Slow handheld drift amplitude, metres (0 = locked off).")]
+    [SerializeField, Range(0f, 0.08f)] private float drift = 0.018f;
+    [SerializeField, Range(0.02f, 1f)] private float driftRate = 0.16f;
 
     [Tooltip("Also follow the target vertically (lifts, ramps). Off keeps the original fixed height.")]
     [SerializeField] private bool followHeight;
@@ -32,8 +44,6 @@ public sealed class SideViewCamera : MonoBehaviour
     private bool usesSubjectFraming;
     private float horizontalVelocity;
     private float direction = 1f;
-    private float lookAheadDirection = 1f;
-    private float lookAheadVelocity;
     private Rigidbody targetBody;
     private float baseDepth;
     private float depthVelocity;
@@ -41,6 +51,11 @@ public sealed class SideViewCamera : MonoBehaviour
     private float heightVelocity;
     private float baseHeight;
     private Vector3 appliedShake;
+    private float lookAheadOffset;
+    private float lookAheadOffsetVelocity;
+    private float kick;
+    private float kickVelocity;
+    private PrisonerWeight weight;
 
     // Runtime controls used by scripted sequences (the sewer under the laundry).
     public bool FollowHeight { get => followHeight; set => followHeight = value; }
@@ -55,6 +70,9 @@ public sealed class SideViewCamera : MonoBehaviour
     // Live tuning (feel gym panel).
     internal float SmoothTime { get => smoothTime; set => smoothTime = Mathf.Max(0.01f, value); }
     internal float LookAhead { get => lookAhead; set => lookAhead = Mathf.Max(0f, value); }
+    internal float LookAheadEase { get => lookAheadEase; set => lookAheadEase = Mathf.Max(0.01f, value); }
+    internal float LandingKick { get => landingKick; set => landingKick = value; }
+    internal float Drift { get => drift; set => drift = value; }
 
     private void Awake()
     {
@@ -62,8 +80,10 @@ public sealed class SideViewCamera : MonoBehaviour
         {
             targetBody = target.GetComponent<Rigidbody>();
             heightOffset = transform.position.y - target.position.y;
+            weight = target.GetComponentInChildren<PrisonerWeight>(true);
         }
         view = GetComponent<Camera>();
+        lookAheadOffset = lookAhead * lookAheadAtRest;
         baseDepth = transform.position.z;
         baseHeight = transform.position.y;
         if (view == null)
@@ -79,6 +99,24 @@ public sealed class SideViewCamera : MonoBehaviour
         }
     }
 
+    private void OnEnable()
+    {
+        if (weight != null)
+            weight.Landed += OnLanded;
+    }
+
+    private void OnDisable()
+    {
+        if (weight != null)
+            weight.Landed -= OnLanded;
+    }
+
+    // A downward kick into a damped spring: the frame settles with the body.
+    private void OnLanded(float fallSpeed)
+    {
+        kickVelocity -= Mathf.Min(maxLandingKick, fallSpeed * landingKick) * 14f;
+    }
+
     public void StopFramingSubject()
     {
         framingSubject = null;
@@ -92,11 +130,15 @@ public sealed class SideViewCamera : MonoBehaviour
         transform.position -= appliedShake;
         appliedShake = Vector3.zero;
 
-        if (lookAhead > 0f && targetBody != null && Mathf.Abs(targetBody.linearVelocity.x) > 0.15f)
-            direction = Mathf.Sign(targetBody.linearVelocity.x);
+        float speedX = targetBody != null && !targetBody.isKinematic ? targetBody.linearVelocity.x : 0f;
+        if (lookAhead > 0f && Mathf.Abs(speedX) > 0.15f)
+            direction = Mathf.Sign(speedX);
 
-        lookAheadDirection = Mathf.SmoothDamp(lookAheadDirection, direction, ref lookAheadVelocity, lookAheadTurnTime);
-        float targetX = target.position.x + lookAhead * lookAheadDirection;
+        // Lead the hero by more the faster he goes; swing over slowly on a turn instead of whipping across.
+        float speed01 = Mathf.Clamp01(Mathf.Abs(speedX) / lookAheadFullSpeed);
+        float wantedLead = lookAhead * direction * Mathf.Lerp(lookAheadAtRest, 1f, speed01);
+        lookAheadOffset = Mathf.SmoothDamp(lookAheadOffset, wantedLead, ref lookAheadOffsetVelocity, lookAheadEase);
+        float targetX = target.position.x + lookAheadOffset;
         if (constrainHorizontalPosition)
             targetX = Mathf.Clamp(targetX, horizontalLimits.x, horizontalLimits.y);
         targetX += horizontalOffset;
@@ -118,7 +160,17 @@ public sealed class SideViewCamera : MonoBehaviour
                 ref depthVelocity, smoothTime);
         if (keepFrameInside && view != null)
             position.x = KeepTargetInFrame(position, KeepFrameInside(position));
-        appliedShake = Shake;
+        // Landing kick: critically-soft spring back to rest.
+        float dt = Mathf.Min(Time.deltaTime, 0.05f);
+        kickVelocity += (-kick * 90f - kickVelocity * 11f) * dt;
+        kick += kickVelocity * dt;
+        Vector3 sway = Vector3.zero;
+        if (drift > 0f)
+        {
+            float t = Time.time * driftRate;
+            sway = new Vector3(Mathf.PerlinNoise(t, 0.3f) - 0.5f, Mathf.PerlinNoise(0.7f, t) - 0.5f, 0f) * (2f * drift);
+        }
+        appliedShake = Shake + Vector3.up * kick + sway;
         transform.position = position + appliedShake;
     }
 
