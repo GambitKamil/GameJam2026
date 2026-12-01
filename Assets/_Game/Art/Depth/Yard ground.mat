@@ -35,6 +35,7 @@ Material:
     m_Colors:
     - _Color: {r: 0.09, g: 0.1, b: 0.11, a: 1}
     - _HazeColor: {r: 0.3, g: 0.345, b: 0.37, a: 1}
+    - _PaneSize: {r: 0.4, g: 0.5, b: 0, a: 0}
     - _WindowColor: {r: 0, g: 0, b: 0, a: 0}
     - _WindowGrid: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []

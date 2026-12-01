@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -5,106 +6,286 @@ using UnityEngine;
 // Depth layers for a side-view level (art bible, "Depth layers"): opens the back wall into barred
 // windows and builds what is seen through them — a lower hall with columns, a catwalk and people
 // walking, the prison yard with blocks, towers and sweeping searchlights, the haze sky — plus a dark
-// foreground layer and dust. Visual only: nothing here has a collider or touches gameplay objects.
+// foreground layer and dust. Visual only: nothing here has a collider or touches gameplay objects;
+// a back wall with a collider only loses its renderer, the collider stays where it was.
 public static class DepthLayers
 {
     private const string Folder = "Assets/_Game/Art/Depth/";
+    private const string RootName = "Depth Layers";
     private static readonly Color FarHaze = new Color(0.30f, 0.345f, 0.37f);
 
     public sealed class Section
     {
-        public float fromX, toX;          // the stretch of corridor to open up
-        public float floorY = 0f;         // corridor floor
-        public float backZ = 2.3f;        // back wall plane
-        public float wallTop = 3.9f;
-        public string backWallName = "Back wall";
+        public float fromX, toX;          // the stretch of back wall to open up
+        public float floorY = 0f;         // walking floor
+        public string[] wallNames = { "Back wall" };
+        public string[] washNames = { "Wall wash" };
+        public bool openColliderWalls;    // hide the renderer of walls that carry a collider (the collider stays)
+        public bool sceneMaterial;        // solid parts keep the wall's own material
+        public float bayWidth = 3.7f;     // long walls are cut into bays this wide
+        public float sill = 0.95f;        // window bottom above the wall's foot
+        public float lintelGap = 0.45f;   // wall left above the window
+        public float barStep = 0.24f;
+        public bool hall = true;          // lower hall behind the windows
+        public bool yard;                 // prison yard, towers, sky
+        public bool cutHaze = true;       // move the level's haze card behind the windows
+        public bool keepClearOfProps = true;   // no window where something hangs on the wall
+        public int lightEvery = 2;        // a window light on every n-th window
+        public int maxLights = 4;
     }
 
-    [MenuItem("Tools/Look/Depth Layers: Corridor look-dev")]
-    private static void CorridorMenu() => Debug.Log(BuildCorridor());
+    [MenuItem("Tools/Look/Depth Layers: Build For Open Scene")]
+    private static void Menu() => Debug.Log(BuildForOpenScene());
 
-    public static string BuildCorridor()
+    // Per-level settings: which wall is opened and what is behind it.
+    public static string BuildForOpenScene()
     {
-        var s = new Section { fromX = 37.5f, toX = 77.5f };
-        string report = Build(s, false);
+        string scene = EditorSceneManager.GetActiveScene().name;
+        Section[] sections;
+        float farClip;
+        switch (scene)
+        {
+            case "Corridor":
+                sections = new[]
+                {
+                    // Cell block stretch: the long collider wall is cut into bays around the door and signs.
+                    new Section { fromX = 4f, toX = 33.5f, openColliderWalls = true, sceneMaterial = true, sill = 1.6f, lightEvery = 1, maxLights = 2 },
+                    new Section { fromX = 37.5f, toX = 77.5f, keepClearOfProps = false },   // approved look-dev stretch
+                };
+                farClip = 160f;
+                break;
+            case "Kitchen":
+                // High windows under the ceiling over the shelves; the yard and its searchlights behind.
+                sections = new[]
+                {
+                    new Section
+                    {
+                        fromX = 1f, toX = 44f, wallNames = new[] { "Back plaster beyond service door", "Concrete rear wall" },
+                        openColliderWalls = true, sceneMaterial = true, bayWidth = 3.2f, sill = 2.45f, lintelGap = 0.32f,
+                        barStep = 0.2f, hall = false, yard = true, cutHaze = false, lightEvery = 3, maxLights = 2,
+                    },
+                };
+                farClip = 200f;
+                break;
+            case "Kitchen_Ventilation":
+                // The service corridor is dressed edge to edge (vents, gauges, conduits): no openings,
+                // only the foreground silhouettes and dust.
+                sections = new[] { new Section { fromX = -1f, toX = 31f, wallNames = new string[0], hall = false, cutHaze = false } };
+                farClip = 60f;
+                break;
+            default:
+                return "depth layers: no settings for scene " + scene;
+        }
+        string report = Build(sections);
         Camera cam = Object.FindFirstObjectByType<SideViewCamera>()?.GetComponent<Camera>();
         if (cam != null)
         {
             Undo.RecordObject(cam, "Far clip");
-            cam.farClipPlane = 160f;
+            cam.farClipPlane = farClip;
         }
         EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
-        return report;
+        return scene + " " + report;
     }
 
-    public static string Build(Section s, bool yard)
+    public static string Build(params Section[] sections)
     {
-        GameObject old = GameObject.Find("Depth Layers");
+        GameObject old = GameObject.Find(RootName);
         if (old != null)
         {
+            var record = old.GetComponent<DepthLayersRecord>();
+            if (record != null)
+                foreach (Renderer r in record.hidden)
+                    if (r != null)
+                    {
+                        Undo.RecordObject(r, "Show mark");
+                        r.enabled = true;
+                    }
             RestoreHaze(old.transform);
             Object.DestroyImmediate(old);
         }
-        var root = new GameObject("Depth Layers");
+        var root = new GameObject(RootName);
         Undo.RegisterCreatedObjectUndo(root, "Depth layers");
+        root.AddComponent<DepthLayersRecord>();
+        var bays = new GameObject("Window bays").transform;
+        bays.SetParent(root.transform, false);
 
-        int windows = OpenBackWall(s, root.transform);
-        BuildHall(s, root.transform);
-        if (yard)
+        // A rebuild starts from closed walls and all washes visible.
+        foreach (Section s in sections)
+            foreach (Renderer r in WallsAndWashes(s))
+            {
+                Undo.RecordObject(r, "Close back wall");
+                r.enabled = true;
+            }
+
+        string report = "";
+        Section hallSpan = null, yardSpan = null, all = null;
+        foreach (Section s in sections)
         {
-            BuildYard(s, root.transform);
-            BuildSky(s, root.transform);
+            var windows = new List<Transform>();
+            OpenBackWall(s, root.transform, bays, windows);
+            report += windows.Count + " windows over x " + s.fromX + ".." + s.toX + "; ";
+            BuildWindowLight(s, root.transform, windows);
+            BuildDust(s, root.transform);
+            if (s.hall) hallSpan = Span(hallSpan, s);
+            if (s.yard) yardSpan = Span(yardSpan, s);
+            all = Span(all, s);
         }
-        MoveHazeBehindWindows(s, root.transform);
-        BuildForeground(s, root.transform);
-        BuildWindowLight(s, root.transform);
-        BuildDust(s, root.transform);
-        return "depth layers: " + windows + " window bays over x " + s.fromX + ".." + s.toX;
+        if (hallSpan != null) BuildHall(hallSpan, root.transform);
+        if (yardSpan != null)
+        {
+            BuildYard(yardSpan, root.transform);
+            BuildSky(yardSpan, root.transform);
+        }
+        CutHaze(sections, root.transform);
+        BuildForeground(all, root.transform);
+        return report;
+    }
+
+    private static Section Span(Section acc, Section s)
+    {
+        if (acc == null)
+            return new Section { fromX = s.fromX, toX = s.toX, floorY = s.floorY };
+        acc.fromX = Mathf.Min(acc.fromX, s.fromX);
+        acc.toX = Mathf.Max(acc.toX, s.toX);
+        return acc;
+    }
+
+    private static IEnumerable<Renderer> WallsAndWashes(Section s)
+    {
+        foreach (MeshRenderer r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            bool wall = System.Array.IndexOf(s.wallNames, r.name) >= 0, wash = System.Array.IndexOf(s.washNames, r.name) >= 0;
+            if (!wall && !wash || r.transform.root.name == RootName)
+                continue;
+            if (wall && r.GetComponent<Collider>() != null && !s.openColliderWalls)
+                continue;
+            Bounds b = r.bounds;
+            if (b.max.x < s.fromX || b.min.x > s.toX)
+                continue;
+            yield return r;
+        }
     }
 
     // ---------- Layer 3: back wall with barred windows ----------
 
-    private static int OpenBackWall(Section s, Transform root)
+    private static void OpenBackWall(Section s, Transform root, Transform bays, List<Transform> windows)
     {
-        var bays = new GameObject("Window bays").transform;
-        bays.SetParent(root, false);
-        Material wall = Load<Material>("Assets/_Game/Art/Kitchen/Damp concrete.mat");
+        Material concrete = Load<Material>("Assets/_Game/Art/Kitchen/Damp concrete.mat");
         Material iron = Load<Material>("Assets/_Game/Art/EnvironmentKit/Materials/Iron.mat");
-        int count = 0;
-        foreach (MeshRenderer r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        var washes = new List<Renderer>();
+        var walls = new List<Renderer>();
+        foreach (Renderer r in WallsAndWashes(s))
+            (System.Array.IndexOf(s.washNames, r.name) >= 0 ? washes : walls).Add(r);
+
+        foreach (Renderer r in walls)
         {
-            if (r.name != s.backWallName || r.GetComponent<Collider>() != null)
-                continue;
             Bounds b = r.bounds;
-            if (b.center.x < s.fromX || b.center.x > s.toX || b.size.x > 6f)
+            Material wall = s.sceneMaterial || concrete == null ? r.sharedMaterial : concrete;
+            int n = Mathf.Max(1, Mathf.RoundToInt(b.size.x / s.bayWidth));
+            float w = b.size.x / n;
+            var cuts = new List<int>();
+            var marks = new List<Renderer>();
+            for (int i = 0; i < n; i++)
+            {
+                var seg = new Bounds(new Vector3(b.min.x + w * (i + 0.5f), b.center.y, b.center.z), new Vector3(w, b.size.y, b.size.z));
+                // Wall, window, wall... Single-bay segments (the look-dev stretch) alternate along the
+                // section; a long wall cut into bays opens every clear bay that has solid wall on its left.
+                bool turn = n > 1 ? !cuts.Contains(i - 1) : Mathf.FloorToInt((seg.center.x - s.fromX) / w) % 2 == 0;
+                bool window = turn && seg.center.x > s.fromX && seg.center.x < s.toX
+                              && !(s.keepClearOfProps && Blocked(Opening(s, seg), walls, washes, marks));
+                if (window)
+                    cuts.Add(i);
+            }
+            if (cuts.Count == 0)
                 continue;
             Undo.RecordObject(r, "Open back wall");
-            r.enabled = true;   // a rebuild starts from the closed wall
-            // Every other segment becomes a window bay: wall, window, wall... keeps a rhythm.
-            if (Mathf.FloorToInt((b.center.x - s.fromX) / b.size.x) % 2 == 1)
-                continue;
             r.enabled = false;
-            if (wall == null) wall = r.sharedMaterial;
-            Window(bays, b, s, wall, iron);
-            count++;
+            foreach (Renderer mark in marks)
+            {
+                Undo.RecordObject(mark, "Hide mark");
+                mark.enabled = false;
+                root.GetComponent<DepthLayersRecord>().hidden.Add(mark);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                var seg = new Bounds(new Vector3(b.min.x + w * (i + 0.5f), b.center.y, b.center.z), new Vector3(w, b.size.y, b.size.z));
+                if (cuts.Contains(i))
+                {
+                    windows.Add(Window(bays, seg, s, wall, iron));
+                    // A wall wash would veil the opening; it stays only over solid wall.
+                    foreach (Renderer wash in washes)
+                        if (wash.enabled && Mathf.Min(wash.bounds.max.x, seg.max.x) - Mathf.Max(wash.bounds.min.x, seg.min.x) > 0.4f)
+                        {
+                            Undo.RecordObject(wash, "Hide wash");
+                            wash.enabled = false;
+                        }
+                }
+                else
+                {
+                    var solid = Part(PrimitiveType.Cube, "Wall bay", bays, seg.center, seg.size, wall);
+                    solid.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    solid.GetComponent<MeshRenderer>().receiveShadows = true;
+                }
+            }
         }
-        return count;
     }
 
-    private static void Window(Transform parent, Bounds seg, Section s, Material wall, Material iron)
+    private static Bounds Opening(Section s, Bounds seg)
+    {
+        float sill = seg.min.y + s.sill, lintel = seg.max.y - s.lintelGap;
+        return new Bounds(new Vector3(seg.center.x, (sill + lintel) * 0.5f, seg.min.z - 0.3f),
+                          new Vector3(seg.size.x - 0.2f, lintel - sill, seg.size.z + 0.6f));
+    }
+
+    // Something hangs on the wall in front of this opening (door, sign, valve, shelf, hood): keep it
+    // solid. Pipes and cables running along the wall, their brackets and see-through cards may pass in
+    // front of a window; flat marks on the wall (cracks, stains, joints) go with the opened plaster.
+    private static readonly string[] PipeHardware = { "Bracket", "Pipe saddle", "Flange", "Pipe clamp", "Wall pipe anchor" };
+
+    private static bool Blocked(Bounds opening, List<Renderer> walls, List<Renderer> washes, List<Renderer> marks)
+    {
+        var found = new List<Renderer>();
+        foreach (Renderer r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            if (!r.enabled || r is ParticleSystemRenderer || r is SkinnedMeshRenderer || walls.Contains(r) || washes.Contains(r))
+                continue;
+            if (r.transform.root.name == RootName || r.name.StartsWith("Look Haze"))
+                continue;
+            Bounds b = r.bounds;
+            if (!b.Intersects(opening))
+                continue;
+            Material m = r.sharedMaterial;
+            if (m != null && m.renderQueue >= 3000 && b.center.z < opening.min.z + 0.4f)
+                continue;   // light and haze cards in the room
+            if (b.size.x > 2.5f && b.size.y < 0.6f || b.size.y < 0.6f && b.size.z < 0.6f && b.size.x > 1.5f)
+                continue;   // a pipe, cable or conduit along the wall
+            if (System.Array.IndexOf(PipeHardware, r.name) >= 0)
+                continue;
+            if (Mathf.Min(b.size.z, Mathf.Min(b.size.x, b.size.y)) < 0.03f && b.size.x < 1.2f && b.center.z > opening.max.z - 1.2f)
+            {
+                found.Add(r);   // a flat mark on the wall
+                continue;
+            }
+            return true;
+        }
+        marks.AddRange(found);
+        return false;
+    }
+
+    private static Transform Window(Transform parent, Bounds seg, Section s, Material wall, Material iron)
     {
         var bay = new GameObject("Window bay " + seg.center.x.ToString("0.#")).transform;
         bay.SetParent(parent, false);
-        bay.position = new Vector3(seg.center.x, s.floorY, seg.center.z);
-        float w = seg.size.x, d = seg.size.z, sill = 0.95f, lintel = s.wallTop - 0.45f;
+        bay.position = new Vector3(seg.center.x, seg.min.y, seg.center.z);
+        float w = seg.size.x, d = seg.size.z, top = seg.size.y, sill = s.sill, lintel = top - s.lintelGap;
         Part(PrimitiveType.Cube, "Sill wall", bay, new Vector3(0f, sill * 0.5f, 0f), new Vector3(w, sill, d), wall, true);
-        Part(PrimitiveType.Cube, "Lintel", bay, new Vector3(0f, (lintel + s.wallTop) * 0.5f, 0f), new Vector3(w, s.wallTop - lintel, d), wall, true);
-        float post = 0.32f;
+        Part(PrimitiveType.Cube, "Lintel", bay, new Vector3(0f, (lintel + top) * 0.5f, 0f), new Vector3(w, top - lintel, d), wall, true);
+        float post = Mathf.Min(0.32f, w * 0.18f);
         Part(PrimitiveType.Cube, "Post L", bay, new Vector3(-w * 0.5f + post * 0.5f, (sill + lintel) * 0.5f, 0f), new Vector3(post, lintel - sill, d), wall, true);
         Part(PrimitiveType.Cube, "Post R", bay, new Vector3(w * 0.5f - post * 0.5f, (sill + lintel) * 0.5f, 0f), new Vector3(post, lintel - sill, d), wall, true);
         Part(PrimitiveType.Cube, "Sill ledge", bay, new Vector3(0f, sill + 0.03f, -d * 0.5f - 0.05f), new Vector3(w - 2f * post, 0.06f, 0.14f), wall, true);
         float open = w - 2f * post;
-        int bars = Mathf.RoundToInt(open / 0.24f);
+        int bars = Mathf.Max(2, Mathf.RoundToInt(open / s.barStep));
         for (int i = 1; i < bars; i++)
             Part(PrimitiveType.Cube, "Bar", bay, new Vector3(-open * 0.5f + open * i / bars, (sill + lintel) * 0.5f, 0f), new Vector3(0.035f, lintel - sill, 0.035f), iron, true);
         Part(PrimitiveType.Cube, "Cross bar", bay, new Vector3(0f, sill + (lintel - sill) * 0.62f, 0f), new Vector3(open, 0.05f, 0.05f), iron, true);
@@ -114,6 +295,7 @@ public static class DepthLayers
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             r.receiveShadows = true;
         }
+        return bay;
     }
 
     // ---------- Layer 4: the lower hall seen through the windows ----------
@@ -287,43 +469,89 @@ public static class DepthLayers
     }
 
     // The level's haze card hangs between the lane and the back wall; over the windows it would veil
-    // the hall. Cut it around the opened stretch and hang that part behind the windows instead.
-    private static void MoveHazeBehindWindows(Section s, Transform root)
+    // the hall. Cut it around the opened stretches and hang those parts behind the windows instead.
+    private static void CutHaze(Section[] sections, Transform root)
     {
         GameObject card = GameObject.Find("Look Haze Back");
         if (card == null)
             return;
         Transform t = card.transform;
+        var memo = new GameObject("Haze original").transform;   // read back by RestoreHaze on a rebuild
+        memo.SetParent(root, false);
+        memo.position = t.position;
+        memo.localScale = t.localScale;
+
         float left = t.position.x - t.localScale.x * 0.5f, right = t.position.x + t.localScale.x * 0.5f;
-        if (s.fromX <= left || s.toX >= right)
+        var pieces = new List<Vector2> { new Vector2(left, right) };
+        foreach (Section s in sections)
+        {
+            if (!s.cutHaze)
+                continue;
+            var next = new List<Vector2>();
+            foreach (Vector2 p in pieces)
+            {
+                if (s.fromX > p.x) next.Add(new Vector2(p.x, Mathf.Min(p.y, s.fromX)));
+                if (s.toX < p.y) next.Add(new Vector2(Mathf.Max(p.x, s.toX), p.y));
+            }
+            pieces = next;
+            if (s.hall)
+            {
+                var hall = Object.Instantiate(card, root);
+                hall.name = "Look Haze Hall";
+                hall.transform.position = new Vector3((s.fromX + s.toX) * 0.5f, t.position.y, 5.2f);
+                hall.transform.localScale = new Vector3(s.toX - s.fromX + 2f, t.localScale.y + 2f, t.localScale.z);
+            }
+        }
+        pieces.RemoveAll(p => p.y - p.x < 0.5f);
+        Undo.RecordObject(t, "Cut haze");
+        Undo.RecordObject(card, "Cut haze");
+        if (pieces.Count == 0)
+        {
+            card.SetActive(false);
             return;
-        Undo.RecordObject(t, "Split haze");
-        // The original keeps the stretch before the windows; clones take the stretch after and the hall.
-        var after = Object.Instantiate(card, root);
-        after.name = "Look Haze Back (after windows)";
-        after.transform.position = new Vector3((s.toX + right) * 0.5f, t.position.y, t.position.z);
-        after.transform.localScale = new Vector3(right - s.toX, t.localScale.y, t.localScale.z);
-        var hall = Object.Instantiate(card, root);
-        hall.name = "Look Haze Hall";
-        hall.transform.position = new Vector3((s.fromX + s.toX) * 0.5f, t.position.y, 5.2f);
-        hall.transform.localScale = new Vector3(s.toX - s.fromX + 2f, t.localScale.y + 2f, t.localScale.z);
-        t.position = new Vector3((left + s.fromX) * 0.5f, t.position.y, t.position.z);
-        t.localScale = new Vector3(s.fromX - left, t.localScale.y, t.localScale.z);
+        }
+        for (int i = 1; i < pieces.Count; i++)
+        {
+            var piece = Object.Instantiate(card, root);
+            piece.name = "Look Haze Back (between windows)";
+            Place(piece.transform, pieces[i], t);
+        }
+        Place(t, pieces[0], t);
     }
 
-    // Undo a previous split before rebuilding: give the original card its full width back.
+    private static void Place(Transform piece, Vector2 span, Transform card)
+    {
+        piece.position = new Vector3((span.x + span.y) * 0.5f, card.position.y, card.position.z);
+        piece.localScale = new Vector3(span.y - span.x, card.localScale.y, card.localScale.z);
+    }
+
+    // Undo a previous cut before rebuilding: give the original card its full width back.
     private static void RestoreHaze(Transform oldRoot)
     {
-        GameObject card = GameObject.Find("Look Haze Back");
-        Transform after = oldRoot.Find("Look Haze Back (after windows)");
-        if (card == null || after == null)
+        GameObject card = null;
+        foreach (Transform t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (t.name == "Look Haze Back" && !t.IsChildOf(oldRoot))
+                card = t.gameObject;
+        if (card == null)
             return;
-        Transform t = card.transform;
-        float left = t.position.x - t.localScale.x * 0.5f;
-        float right = after.position.x + after.localScale.x * 0.5f;
-        Undo.RecordObject(t, "Restore haze");
-        t.position = new Vector3((left + right) * 0.5f, t.position.y, t.position.z);
-        t.localScale = new Vector3(right - left, t.localScale.y, t.localScale.z);
+        Undo.RecordObject(card.transform, "Restore haze");
+        Undo.RecordObject(card, "Restore haze");
+        card.SetActive(true);
+        Transform memo = oldRoot.Find("Haze original");
+        Transform after = oldRoot.Find("Look Haze Back (after windows)");   // the look-dev build's single cut
+        if (memo != null)
+        {
+            card.transform.position = memo.position;
+            card.transform.localScale = memo.localScale;
+        }
+        else if (after != null)
+        {
+            Transform t = card.transform;
+            float left = t.position.x - t.localScale.x * 0.5f;
+            float right = after.position.x + after.localScale.x * 0.5f;
+            t.position = new Vector3((left + right) * 0.5f, t.position.y, t.position.z);
+            t.localScale = new Vector3(right - left, t.localScale.y, t.localScale.z);
+        }
     }
 
     // ---------- Layer 1: foreground silhouettes between camera and play lane ----------
@@ -347,16 +575,20 @@ public static class DepthLayers
 
     // ---------- Light through the windows, dust ----------
 
-    private static void BuildWindowLight(Section s, Transform root)
+    private static void BuildWindowLight(Section s, Transform root, List<Transform> windows)
     {
-        var lights = new GameObject("Window light").transform;
-        lights.SetParent(root, false);
-        int i = 0;
-        foreach (Transform bay in root.Find("Window bays"))
+        Transform lights = root.Find("Window light");
+        if (lights == null)
         {
-            if (i++ % 2 == 1)
-                continue;   // light through every other window keeps pools of dark between
-            Vector3 window = bay.position + new Vector3(0f, 2.3f, 0f);
+            lights = new GameObject("Window light").transform;
+            lights.SetParent(root, false);
+        }
+        int made = 0;
+        for (int i = 0; i < windows.Count && made < s.maxLights; i += s.lightEvery)
+        {
+            Transform bay = windows[i];
+            // Light through some windows only: pools of dark stay between them.
+            Vector3 window = bay.position + new Vector3(0f, s.sill + 1.3f, 0f);
             Vector3 source = window + new Vector3(-2.2f, 4.5f, 6f);
             var go = new GameObject("Yard light through window");
             go.transform.SetParent(lights, false);
@@ -371,6 +603,7 @@ public static class DepthLayers
             l.shadows = LightShadows.Hard;
             l.shadowStrength = 0.9f;
             l.renderMode = LightRenderMode.ForcePixel;
+            made++;
         }
     }
 
