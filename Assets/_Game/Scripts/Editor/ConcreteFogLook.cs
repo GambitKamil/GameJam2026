@@ -314,22 +314,87 @@ public static class ConcreteFogLook
         light.shadows = LightShadows.Soft;
     }
 
+    // Signature 3: a barred window's light falling across the back wall and floor. A dedicated,
+    // always-pixel spot with a hard window cookie, so the bars read even with several lights around.
+    public static Light PlaceWindowBars(string name, Vector3 from, Vector3 at, float intensity, int bars)
+    {
+        GameObject old = GameObject.Find(name);
+        if (old != null)
+            Object.DestroyImmediate(old);
+        var go = new GameObject(name);
+        Undo.RegisterCreatedObjectUndo(go, name);
+        go.transform.position = from;
+        go.transform.rotation = Quaternion.LookRotation(at - from);
+        var light = go.AddComponent<Light>();
+        light.type = LightType.Spot;
+        light.color = KeyCool;
+        light.intensity = intensity;
+        light.range = Vector3.Distance(from, at) * 1.6f;
+        light.spotAngle = 44f;
+        light.renderMode = LightRenderMode.ForcePixel;
+        light.shadows = LightShadows.Hard;
+        light.shadowStrength = 0.9f;
+        light.cookie = EnsureWindowCookie(bars);
+        return light;
+    }
+
+    private static Texture2D EnsureWindowCookie(int bars)
+    {
+        string path = "Assets/_Game/Art/Look/WindowCookie_" + bars + ".png";
+        // Always regenerated in place (cheap), so a fix to the pattern reaches the existing asset.
+        const int size = 512;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float u = x / (size - 1f), v = y / (size - 1f);
+            // Window opening: a tall rectangle with slightly soft edges.
+            float window = Edge(u, 0.24f, 0.76f, 0.012f) * Edge(v, 0.12f, 0.88f, 0.012f);
+            // Vertical bars, evenly across the opening, plus one crossbar a third from the top.
+            float phase = Mathf.Repeat((u - 0.24f) / 0.52f * bars, 1f);
+            float vertical = 1f - Step(0.74f, 0.84f, Mathf.Abs(phase - 0.5f) * 2f);
+            float cross = 1f - Edge(v, 0.62f, 0.66f, 0.006f);
+            float value = window * vertical * cross;
+            tex.SetPixel(x, y, new Color(value, value, value, value));
+        }
+        System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(path);
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        importer.textureType = TextureImporterType.Default;
+        importer.sRGBTexture = false;
+        importer.textureCompression = TextureImporterCompression.Uncompressed;
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.alphaSource = TextureImporterAlphaSource.FromGrayScale;
+        importer.mipmapEnabled = false;
+        importer.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    private static float Edge(float t, float lo, float hi, float soft) =>
+        Step(lo - soft, lo + soft, t) * (1f - Step(hi - soft, hi + soft, t));
+
+    // Shader-style smoothstep edge (Mathf.SmoothStep interpolates between its first two arguments instead).
+    private static float Step(float edge0, float edge1, float x)
+    {
+        float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+        return t * t * (3f - 2f * t);
+    }
+
     private static Texture2D EnsureBarCookie(int bars)
     {
         string path = BarCookiePath.Replace(".png", "_" + bars + ".png");
-        var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-        if (existing != null)
-            return existing;
+        // Always regenerated in place (cheap), so a fix to the pattern reaches the existing asset.
         const int size = 256;
         var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
         for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++)
         {
             float u = x / (size - 1f) * 2f - 1f, v = y / (size - 1f) * 2f - 1f;
-            float radial = Mathf.Clamp01(1f - Mathf.SmoothStep(0.55f, 1f, Mathf.Sqrt(u * u + v * v)));
+            float radial = 1f - Step(0.55f, 1f, Mathf.Sqrt(u * u + v * v));
             float phase = Mathf.Repeat((u + 1f) * 0.5f * bars, 1f);
             // Dark band around each bar edge of the cell (phase near 0/1), lit gap in between.
-            float bar = Mathf.Lerp(1f, 0.08f, Mathf.SmoothStep(0.74f, 0.86f, Mathf.Abs(phase - 0.5f) * 2f));
+            float bar = Mathf.Lerp(1f, 0.08f, Step(0.74f, 0.86f, Mathf.Abs(phase - 0.5f) * 2f));
             float value = radial * bar;
             tex.SetPixel(x, y, new Color(value, value, value, value));
         }
@@ -337,7 +402,9 @@ public static class ConcreteFogLook
         Object.DestroyImmediate(tex);
         AssetDatabase.ImportAsset(path);
         var importer = (TextureImporter)AssetImporter.GetAtPath(path);
-        importer.textureType = TextureImporterType.Cookie;
+        importer.textureType = TextureImporterType.Default;
+        importer.sRGBTexture = false;
+        importer.textureCompression = TextureImporterCompression.Uncompressed;
         importer.wrapMode = TextureWrapMode.Clamp;
         importer.alphaSource = TextureImporterAlphaSource.FromGrayScale;
         importer.SaveAndReimport();
