@@ -19658,6 +19658,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 65b895b7062960949bcad5f8f212ee8d, type: 3}
       insertIndex: -1
       addedObject: {fileID: 484912827}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 65b895b7062960949bcad5f8f212ee8d, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 484912829}
   m_SourcePrefab: {fileID: 100100000, guid: 65b895b7062960949bcad5f8f212ee8d, type: 3}
 --- !u!4 &484912825 stripped
 Transform:
@@ -19704,6 +19707,32 @@ MonoBehaviour:
   - {fileID: 84990672}
   - {fileID: 1629155468}
   useLegacyWakeUp: 0
+--- !u!114 &484912829
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 484912826}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ff5d2d2ac06d575458f101f42856a901, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PrisonerWeight
+  footPlacement: 1
+  groundLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  maxStep: 0.3
+  liftFade: 0.16
+  pelvisFollow: 10
+  leanPerAcceleration: 0.9
+  leanPerSpeed: 1.2
+  maxLean: 14
+  leanResponse: 7
+  dipPerFallSpeed: 0.028
+  maxDip: 0.16
+  dipRecover: 0.28
 --- !u!1 &486495894
 GameObject:
   m_ObjectHideFlags: 0
@@ -53927,6 +53956,8 @@ MonoBehaviour:
   groundSnapDistance: 0.065
   runMultiplier: 1
   jumpSpeed: 0
+  acceleration: 15
+  braking: 24
   turnThroughCamera: 1
 --- !u!4 &1451659036
 Transform:
