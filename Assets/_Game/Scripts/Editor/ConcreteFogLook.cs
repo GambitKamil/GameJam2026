@@ -167,6 +167,30 @@ public static class ConcreteFogLook
         return root;
     }
 
+    // Dust beam + floor pool under an existing downward lamp (floor found by a raycast).
+    public static string AddBeamUnder(Light lamp)
+    {
+        Transform old = lamp.transform.Find("Look beam");
+        if (old != null)
+            Object.DestroyImmediate(old.gameObject);
+        Vector3 origin = lamp.transform.position;
+        if (!Physics.Raycast(origin + Vector3.down * 0.2f, Vector3.down, out RaycastHit hit, 20f, ~0, QueryTriggerInteraction.Ignore))
+            return lamp.name + ": no floor";
+        float length = origin.y - hit.point.y + 0.2f;
+        var group = new GameObject("Look beam").transform;
+        group.SetParent(lamp.transform, false);
+        group.position = origin;
+        group.rotation = Quaternion.identity;
+        group.localScale = new Vector3(1f / lamp.transform.lossyScale.x, 1f / lamp.transform.lossyScale.y, 1f / lamp.transform.lossyScale.z);
+        GameObject beam = MakePart(PrimitiveType.Cube, "Dust beam", group, new Vector3(0f, -length * 0.5f + 0.05f, 0f),
+            new Vector3(length * 1.05f, length * 1.05f, length), Quaternion.LookRotation(Vector3.down, Vector3.forward), null);
+        beam.GetComponent<MeshRenderer>().sharedMaterial = EnsureBeamMaterial(1f);
+        GameObject pool = MakePart(PrimitiveType.Quad, "Floor pool", group, new Vector3(0f, hit.point.y - origin.y + 0.012f, 0f),
+            new Vector3(length * 1.2f, length * 0.75f, 1f), Quaternion.Euler(90f, 0f, 0f), null);
+        pool.GetComponent<MeshRenderer>().sharedMaterial = EnsurePoolMaterial();
+        return lamp.name + ": beam " + length.ToString("0.0") + " m";
+    }
+
     private static GameObject MakePart(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, Quaternion rotation, string materialPath)
     {
         GameObject part = GameObject.CreatePrimitive(type);
@@ -186,16 +210,14 @@ public static class ConcreteFogLook
     private static Material EnsureBeamMaterial(float strength)
     {
         var material = AssetDatabase.LoadAssetAtPath<Material>(BeamMaterialPath);
-        if (material == null)
-        {
-            material = new Material(Shader.Find("Game Jam/Dust in lamplight"));
-            AssetDatabase.CreateAsset(material, BeamMaterialPath);
-        }
+        if (material != null)
+            return material; // tuned as an asset after creation
+        material = new Material(Shader.Find("Game Jam/Dust in lamplight"));
         material.SetColor("_Color", new Color(0.78f, 0.85f, 0.93f, 1f));
-        material.SetFloat("_Intensity", 1.25f);
+        material.SetFloat("_Intensity", 2.2f);
         material.SetFloat("_NoiseStrength", 0.5f);
         material.SetFloat("_Drift", 0.18f);
-        EditorUtility.SetDirty(material);
+        AssetDatabase.CreateAsset(material, BeamMaterialPath);
         return material;
     }
 
