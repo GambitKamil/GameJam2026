@@ -46,9 +46,9 @@ files: ENV.md
 ## Phase 5 — Assets and look-dev
 files: ASSETS.md
 - [x] asset and pipeline research done — check: test -s .studioigor/research/assets.md
-- [ ] strategy by category agreed — check: user
-- [ ] look-dev scene built per the art bible and captured — check: ls .studioigor/captures/lookdev/*.png
-- [ ] user approved the look-dev: "this is how the game will look" — check: user
+- [ ] strategy by category agreed — check: user SKIP: visual stage: restyle existing assets; per-category plan in research/assets.md
+- [x] look-dev scene built per the art bible and captured — check: ls .studioigor/captures/lookdev/*.png
+- [x] user approved the look-dev: "this is how the game will look" — check: user
 - [ ] everything third-party is in the license registry — check: manual
 
 ## Phase 6 — Mechanics

@@ -247,9 +247,10 @@ public static class ConcreteFogLook
 
         var grading = profile.AddSettings<ColorGrading>();
         grading.gradingMode.Override(GradingMode.HighDefinitionRange);
-        grading.tonemapper.Override(Tonemapper.ACES);
-        grading.postExposure.Override(0.55f);
-        grading.temperature.Override(-6f);
+        grading.tonemapper.Override(Tonemapper.Neutral); // ACES crushed the dark levels 4x
+        grading.postExposure.Override(0.8f);
+        grading.temperature.Override(-4f);
+        grading.tint.Override(4f);
         grading.saturation.Override(-22f);
         grading.contrast.Override(12f);
         grading.lift.Override(new Vector4(0.96f, 1f, 1.03f, 0f));
@@ -269,7 +270,7 @@ public static class ConcreteFogLook
         ao.color.Override(new Color(0.02f, 0.025f, 0.03f));
 
         var vignette = profile.AddSettings<Vignette>();
-        vignette.intensity.Override(0.34f);
+        vignette.intensity.Override(0.26f);
         vignette.smoothness.Override(0.45f);
         vignette.color.Override(new Color(0.01f, 0.012f, 0.016f));
 
