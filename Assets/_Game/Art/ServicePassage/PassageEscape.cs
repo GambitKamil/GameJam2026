@@ -30,8 +30,16 @@ public sealed class PassageEscape : MonoBehaviour
     [SerializeField, Min(0.5f)] private float chaseSpeed = 4.6f;
     [SerializeField] private float chaseStartDelay = 0.35f;
     [SerializeField] private float catchRange = 0.95f;
-    [SerializeField, Min(1)] private int blows = 3;
-    [SerializeField] private float blowInterval = 0.85f;
+    [SerializeField, Min(1)] private int kicks = 3;
+    [SerializeField] private float kickInterval = 0.75f;
+    [SerializeField] private float kickReach = 0.7f;
+    [Tooltip("Pose on the floor: a state of the prisoner animator held at a normalized time, turned and lowered.")]
+    [SerializeField] private string downState = "WakeUp";
+    [SerializeField, Range(0f, 1f)] private float downTime = 0f;
+    [Tooltip("Turn of the held pose; at yaw 0 the head points to +X. He falls away from the guard.")]
+    [SerializeField] private Vector3 lieRotation = Vector3.zero;
+    [Tooltip("The clip lies on a bed: bring the body down to the floor and back onto the lane (at yaw 0).")]
+    [SerializeField] private Vector3 lieOffset = new Vector3(0f, -0.5f, 0.52f);
 
     private CellMotion motion;
     private PrisonerAnimatorBridge prisoner;
@@ -258,42 +266,97 @@ public sealed class PassageEscape : MonoBehaviour
         else if (body.position.y < -0.15f) Fail("Watch your footing");
     }
 
-    // Caught: he swings the baton, the prisoner reels and goes down, then black.
+    // Caught: one baton blow puts the prisoner on the floor, then the guard kicks him while he is down.
+    // Blood on every blow, then a black screen and the last save.
     private IEnumerator Beating(float side)
     {
         beaten = true;
         guardChasing = false;
         Freeze(true);
-        motion.Face(side > 0f ? -1 : 1);
-        for (int i = 0; i < blows; i++)
+        int face = side > 0f ? -1 : 1;   // the prisoner turns to the guard
+        motion.Face(face);
+        SideViewCamera cam = view != null ? view.GetComponent<SideViewCamera>() : null;
+        Vector3 away = Vector3.right * side;
+
+        // 1. The baton: he goes down.
+        guard.Strike();
+        yield return new WaitForSeconds(0.38f);
+        Blow(cam, HeadPoint(), away, 0.07f, 30);
+        if (prisoner != null)
         {
-            guard.Strike();
-            yield return new WaitForSeconds(blowInterval * 0.45f);   // the baton comes down
-            if (hitClips.Length > 0)
-                hitSound.PlayNext(hitClips, ref nextHit, 0.95f);
-            SideViewCamera cam = view != null ? view.GetComponent<SideViewCamera>() : null;
-            if (cam != null) cam.Shake = Vector3.up * 0.05f;
-            if (prisoner != null)
-            {
-                if (i < blows - 1)
-                {
-                    prisoner.BeginOverride("Fear", 1.4f, blend: 0.08f);
-                    prisoner.SetOverridePose(side > 0f ? -1 : 1, -6f - 4f * i);
-                }
-                else
-                {
-                    prisoner.BeginOverride("Fall_Start", 1.1f, blend: 0.1f);
-                    prisoner.SetOverridePose(side > 0f ? -1 : 1, 0f);
-                }
-            }
-            yield return new WaitForSeconds(0.08f);
-            if (cam != null) cam.Shake = Vector3.zero;
-            yield return new WaitForSeconds(blowInterval * 0.55f - 0.08f);
+            prisoner.BeginOverride("Fall_Start", 1.3f, blend: 0.06f);
+            prisoner.SetOverridePose(face, 0f);
         }
+        yield return new WaitForSeconds(0.3f);
+        if (cam != null) cam.Shake = Vector3.zero;
+        yield return new WaitForSeconds(0.1f);
+        LieDown(face, 0f);
         if (fallClips.Length > 0)
             hitSound.PlayNext(fallClips, ref nextHit, 1f);
+        BloodFx.Splat(HeadPoint(), 0.55f);
         guard.Striking = false;
-        ScreenBlackout.Play(0.7f, 0.6f, 0.8f, Restore);
+        yield return new WaitForSeconds(0.45f);
+
+        // 2. He steps in beside the body (just behind it, level with the belly) and kicks him on the floor.
+        Vector3 belly = BodyPoint();
+        float from = guardX, to = belly.x - side * kickReach;
+        float depthTo = belly.z + 0.32f - guard.transform.position.z + guard.ChaseDepth;
+        for (float t = 0f; t < 0.45f; t += Time.deltaTime)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, t / 0.45f);
+            guardX = Mathf.Lerp(from, to, k);
+            guard.ChaseDepth = Mathf.Lerp(0f, depthTo, k);
+            guard.Chase(guardX, belly);
+            yield return null;
+        }
+        guardX = to;
+        guard.ChaseDepth = depthTo;
+        for (int k = 0; k < kicks; k++)
+        {
+            guard.Kick();
+            yield return new WaitForSeconds(0.27f);   // the boot lands
+            Vector3 hit = BodyPoint();
+            Blow(cam, hit + Vector3.up * 0.08f, away, 0.045f, 18);
+            BloodFx.Splat(hit + away * Random.Range(0.05f, 0.35f), Random.Range(0.25f, 0.45f));
+            LieDown(face, 7f);                          // the body jolts with the kick
+            yield return new WaitForSeconds(0.07f);
+            if (cam != null) cam.Shake = Vector3.zero;
+            LieDown(face, 0f);
+            yield return new WaitForSeconds(kickInterval - 0.34f);
+        }
+        guard.Kicking = false;
+        yield return new WaitForSeconds(0.35f);
+        ScreenBlackout.Play(0.8f, 0.6f, 0.8f, Restore);
+    }
+
+    private Vector3 BodyPoint() => Bone(HumanBodyBones.Hips, player.transform.position);
+    private Vector3 HeadPoint() => Bone(HumanBodyBones.Head, player.transform.position + Vector3.up * 1.55f);
+
+    private Vector3 Bone(HumanBodyBones bone, Vector3 fallback)
+    {
+        Animator a = prisoner != null ? prisoner.GetComponent<Animator>() : null;
+        Transform t = a != null && a.isHuman ? a.GetBoneTransform(bone) : null;
+        return t != null ? t.position : fallback;
+    }
+
+    private void Blow(SideViewCamera cam, Vector3 at, Vector3 away, float shake, int drops)
+    {
+        if (hitClips.Length > 0)
+            hitSound.PlayNext(hitClips, ref nextHit, 0.95f);
+        if (cam != null) cam.Shake = Vector3.up * shake;
+        BloodFx.Burst(at, away, drops);
+    }
+
+    // The prisoner on the floor: the first frame of the wake-up clip (lying on his back), turned along
+    // the corridor so the side camera sees the whole body. jolt lifts and rolls him a little.
+    private void LieDown(int face, float jolt)
+    {
+        if (prisoner == null) return;
+        prisoner.BeginOverride(downState, 0f, blend: jolt > 0f ? 0.02f : 0.12f);
+        prisoner.ScrubOverride(downTime, finishBlend: jolt > 0f);
+        float yaw = lieRotation.y + (face > 0 ? 180f : 0f);   // head away from the guard
+        prisoner.SetOverrideRotation(Quaternion.Euler(lieRotation.x + jolt, yaw, lieRotation.z),
+            Quaternion.Euler(0f, yaw, 0f) * lieOffset + Vector3.up * (jolt * 0.004f));
     }
 
     private void UpdateRiser()
@@ -401,7 +464,8 @@ public sealed class PassageEscape : MonoBehaviour
     {
         escaped = false;
         beaten = guardChasing = false;
-        guard.Striking = false;
+        guard.Striking = guard.Kicking = false;
+        BloodFx.Clear();
         prisoner?.EndOverride();
         lostTime = exposure = noteTime = 0f;
         heardCooldown = 0.5f;

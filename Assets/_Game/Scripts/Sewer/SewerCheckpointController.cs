@@ -38,11 +38,11 @@ public sealed class SewerCheckpointController : MonoBehaviour
         if (Current < 2) Current = 2;
     }
 
-    // Out of air: GAME OVER and the level restarts from its beginning (the start of each level is the only save).
+    // Out of air: black, no caption, back to the last save in the water.
     public void PassOut()
     {
-        swimmer.Locked = true;
-        GameOverScreen.Show();
+        if (restoring == null)
+            restoring = StartCoroutine(PassOutAndRestore());
     }
 
     private IEnumerator PassOutAndRestore()
@@ -50,10 +50,9 @@ public sealed class SewerCheckpointController : MonoBehaviour
         swimmer.Locked = true;
         var hud = SewerPrompt.Hud;
         if (hud != null) yield return hud.FadeTo(1f, fadeOutSeconds);
-        if (hud != null) hud.ShowCentre("You blacked out");
         Restore(Mathf.Max(1, Current));
         yield return new WaitForSeconds(0.9f);
-        if (hud != null) { hud.ShowCentre(string.Empty); yield return hud.FadeTo(0f, fadeInSeconds); }
+        if (hud != null) yield return hud.FadeTo(0f, fadeInSeconds);
         restoring = null;
     }
 
