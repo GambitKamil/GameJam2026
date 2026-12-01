@@ -150852,7 +150852,13 @@ MonoBehaviour:
   horizontalLimits: {x: -1, y: 120.8}
   horizontalOffset: -1.15
   lookAhead: 0.92
-  lookAheadTurnTime: 0.08
+  lookAheadFullSpeed: 2.6
+  lookAheadAtRest: 0.4
+  lookAheadEase: 0.55
+  landingKick: 0.014
+  maxLandingKick: 0.12
+  drift: 0.018
+  driftRate: 0.16
   followHeight: 0
   heightSmoothTime: 0.45
   keepFrameInside: 1
@@ -228003,6 +228009,56 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2089131419}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &2094554566
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2094554568}
+  - component: {fileID: 2094554567}
+  m_Layer: 0
+  m_Name: Level Soundscape
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2094554567
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2094554566}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 105bb71eda9aab04992086b8f32a1579, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LevelSoundscape
+  music: {fileID: 8300000, guid: 04e8d91ee524c9b47b87b1ee39b39092, type: 3}
+  musicVolume: 0.22
+  fadeInSeconds: 6
+  startDelay: 1.5
+  reverb: 1
+  reverbPreset: 14
+--- !u!4 &2094554568
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2094554566}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2095749127
 GameObject:
   m_ObjectHideFlags: 0
@@ -231649,3 +231705,4 @@ SceneRoots:
   - {fileID: 868780520}
   - {fileID: 1149631404}
   - {fileID: 368954503}
+  - {fileID: 2094554568}

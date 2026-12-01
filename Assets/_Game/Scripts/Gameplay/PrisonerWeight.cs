@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// Body weight on top of PrisonerAnimatorBridge (purely visual, no gameplay state):
+// Body weight on top of PrisonerAnimatorBridge (visual and sound only, no gameplay state):
 // feet planted on uneven ground with the pelvis lowered to reach, the torso leaning
 // into acceleration and back when braking, and a knee dip on landing that scales with the fall.
 // Lives on the model root next to the Animator; runs after the bridge's LateUpdate.
@@ -48,6 +48,9 @@ public sealed class PrisonerWeight : MonoBehaviour
     private float dip;
     private float dipVelocity;
     private readonly float[] restHeight = { 0.1f, 0.1f };
+    private PrisonSfx landingSound;
+    private AudioClip[] landingClips;
+    private int lastLanding;
 
     // Read by the tuning panel and the landing camera kick.
     public float LastLandingSpeed { get; private set; }
@@ -62,6 +65,8 @@ public sealed class PrisonerWeight : MonoBehaviour
         body = player != null ? player.GetComponent<Rigidbody>() : null;
         spine = animator.GetBoneTransform(HumanBodyBones.Spine);
         chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+        landingClips = PrisonSfx.LoadAll("Landing");
+        landingSound = PrisonSfx.Create(transform, "Landing sound");
     }
 
     private bool FreeToMove =>
@@ -82,6 +87,7 @@ public sealed class PrisonerWeight : MonoBehaviour
             if (fallSpeed > 1.5f && FreeToMove)
             {
                 dip = Mathf.Min(maxDip, fallSpeed * dipPerFallSpeed);
+                landingSound.PlayStep(landingClips, ref lastLanding, Mathf.Lerp(0.3f, 0.85f, Mathf.InverseLerp(1.5f, 7f, fallSpeed)));
                 Landed?.Invoke(fallSpeed);
             }
             fallSpeed = 0f;

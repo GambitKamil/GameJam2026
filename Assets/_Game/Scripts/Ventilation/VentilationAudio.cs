@@ -11,14 +11,37 @@ public static class VentilationAudio
 
     private const int Rate = 22050;
     private static readonly Dictionary<Cue, AudioClip> Cache = new Dictionary<Cue, AudioClip>();
+    private static readonly Dictionary<Cue, AudioClip[]> Recordings = new Dictionary<Cue, AudioClip[]>();
 
+    // A real recording when the project has one (Resources/CueClips/<Cue>/, several files = random
+    // variants); the synthesised placeholder otherwise.
     public static AudioClip Get(Cue cue)
     {
+        AudioClip[] recorded = Recorded(cue);
+        if (recorded.Length > 0)
+            return recorded[Random.Range(0, recorded.Length)];
         if (Cache.TryGetValue(cue, out AudioClip clip) && clip != null)
             return clip;
         clip = Build(cue);
         Cache[cue] = clip;
         return clip;
+    }
+
+    private static AudioClip[] Recorded(Cue cue)
+    {
+        if (Recordings.TryGetValue(cue, out AudioClip[] clips))
+            return clips;
+        string folder;
+        switch (cue)
+        {
+            case Cue.Step: folder = "PrisonSfx/HeroSteps"; break;
+            case Cue.GuardStep: folder = "PrisonSfx/GuardSteps"; break;
+            case Cue.Drip: folder = "PrisonSfx/WaterDrops"; break;
+            default: folder = "CueClips/" + cue; break;
+        }
+        clips = Resources.LoadAll<AudioClip>(folder);
+        Recordings[cue] = clips;
+        return clips;
     }
 
     // Assigns the placeholder only when the source has no clip of its own.

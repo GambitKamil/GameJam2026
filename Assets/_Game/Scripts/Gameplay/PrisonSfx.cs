@@ -63,6 +63,17 @@ internal sealed class PrisonSfx : MonoBehaviour
         next = (next + 1) % steps.Length;
     }
 
+    // Footsteps: a random variant (never the same twice in a row) at a slightly different pitch each time.
+    internal void PlayStep(AudioClip[] steps, ref int last, float volume)
+    {
+        if (steps.Length == 0)
+            return;
+        int pick = steps.Length == 1 ? 0 : (last + UnityEngine.Random.Range(1, steps.Length)) % steps.Length;
+        last = pick;
+        source.pitch = UnityEngine.Random.Range(0.92f, 1.07f);
+        Play(steps[pick], volume * UnityEngine.Random.Range(0.85f, 1f));
+    }
+
     internal void PlayLoop(AudioClip clip, float volume)
     {
         if (clip == null)

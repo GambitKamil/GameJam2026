@@ -76039,7 +76039,13 @@ MonoBehaviour:
   horizontalLimits: {x: 0.8000002, y: 34.4}
   horizontalOffset: -1.15
   lookAhead: 0.6
-  lookAheadTurnTime: 0.08
+  lookAheadFullSpeed: 2.6
+  lookAheadAtRest: 0.4
+  lookAheadEase: 0.55
+  landingKick: 0.014
+  maxLandingKick: 0.12
+  drift: 0.018
+  driftRate: 0.16
   followHeight: 1
   heightSmoothTime: 0.45
   keepFrameInside: 1
@@ -82707,6 +82713,56 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!1 &1461017941
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1461017943}
+  - component: {fileID: 1461017942}
+  m_Layer: 0
+  m_Name: Level Soundscape
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1461017942
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1461017941}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 105bb71eda9aab04992086b8f32a1579, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LevelSoundscape
+  music: {fileID: 8300000, guid: 065ff08e56d552f4abf78f0a8908367a, type: 3}
+  musicVolume: 0.22
+  fadeInSeconds: 6
+  startDelay: 1.5
+  reverb: 1
+  reverbPreset: 13
+--- !u!4 &1461017943
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1461017941}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1461294245
 GameObject:
   m_ObjectHideFlags: 0
@@ -111197,3 +111253,4 @@ SceneRoots:
   - {fileID: 707776331}
   - {fileID: 702920111}
   - {fileID: 19606366}
+  - {fileID: 1461017943}

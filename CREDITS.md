@@ -45,6 +45,17 @@
 - ratSqueak — Zabuhailo / Freesound — https://freesound.org/people/Zabuhailo/sounds/143125/ — CC0 1.0 — rat calls in the menu background video
 - AMBLM wind interior howling soft — LudwigMueller / Freesound — https://freesound.org/people/LudwigMueller/sounds/202518/ — CC0 1.0 — wind in the menu background video
 - Menu tension music and interaction tones — Codex (OpenAI) — https://openai.com/codex/ — synthesized for this project
+- Insistent: background loop — yd / OpenGameArt — https://opengameart.org/content/insistent-background-loop — CC0 1.0 — Corridor music bed `Assets/_Game/Audio/Music/Levels/CorridorTension.ogg`
+- Factory ambiance — yd / OpenGameArt — https://opengameart.org/content/factory-ambiance — CC0 1.0 — Kitchen music bed `KitchenFactory.ogg`
+- Claimed by the Void — vitalezzz (samples by tricksntraps) / OpenGameArt — https://opengameart.org/node/173697 — CC0 1.0 — Ventilation music bed `VentilationVoid.ogg`
+- Steam release sounds — bart / OpenGameArt — https://opengameart.org/content/steam-release-sounds — CC0 1.0 — steam vent hisses `CueClips/Steam`
+- Steam boiler sound loop — bart / OpenGameArt — https://opengameart.org/content/steam-boiler-sound-loop — CC0 1.0 — ventilation and extractor drone `CueClips/VentDrone`
+- 30 CC0 SFX loops — rubberduck / OpenGameArt — https://opengameart.org/content/30-cc0-sfx-loops — CC0 1.0 — boiling pots and steam loop `CueClips/Boil`, `CueClips/SteamLoop`
+- 100 CC0 SFX #2 — rubberduck / OpenGameArt — https://opengameart.org/content/100-cc0-sfx-2 — CC0 1.0 — metal clinks, water loops, sewer drone `CueClips/Clink`, `Lapping`, `WaterRush`, `SewerDrone`
+- 100 CC0 SFX — rubberduck / OpenGameArt — https://opengameart.org/content/100-cc0-sfx — CC0 1.0 — splashes and bangs `CueClips/Splash`, `CueClips/Bang`
+- Sirens and alarm noise — OpenGameArt — https://opengameart.org/content/sirens-and-alarm-noise — CC0 1.0 — alarm siren loop `CueClips/Siren`
+- Electric buzz — OpenGameArt — https://opengameart.org/content/electric-buzz — CC0 1.0 — lamp flicker and sparks `CueClips/Flicker`
+- Thwack Sounds — Jordan Irwin (AntumDeluge) / OpenGameArt — https://opengameart.org/content/thwack-sounds — CC0 1.0 — layered with the prisoner steps into the landing thud `PrisonSfx/Landing`
 
 
 
