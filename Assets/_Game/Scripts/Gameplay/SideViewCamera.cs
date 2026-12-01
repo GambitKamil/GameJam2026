@@ -52,6 +52,9 @@ public sealed class SideViewCamera : MonoBehaviour
     public float BaseHeight => baseHeight;
     // Added on top of the follow position each frame (camera shake).
     public Vector3 Shake { get; set; }
+    // Live tuning (feel gym panel).
+    internal float SmoothTime { get => smoothTime; set => smoothTime = Mathf.Max(0.01f, value); }
+    internal float LookAhead { get => lookAhead; set => lookAhead = Mathf.Max(0f, value); }
 
     private void Awake()
     {

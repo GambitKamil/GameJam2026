@@ -11,6 +11,12 @@ public sealed class SideViewPlayer : MonoBehaviour
     [SerializeField, Min(1f)] private float runMultiplier = 1f;
     [Tooltip("Space take-off speed in m/s. 0 = no jumping, so Space stays free for scene actions.")]
     [SerializeField, Min(0f)] private float jumpSpeed;
+    [Tooltip("Ground acceleration towards the input speed, m/s². Lower = heavier start.")]
+    [SerializeField, Min(1f)] private float acceleration = 15f;
+    [Tooltip("Deceleration when the key is released or reversed, m/s². Lower = he carries his weight into the stop.")]
+    [SerializeField, Min(1f)] private float braking = 24f;
+    internal float Acceleration { get => acceleration; set => acceleration = Mathf.Max(1f, value); }
+    internal float Braking { get => braking; set => braking = Mathf.Max(1f, value); }
 
     [Tooltip("The first opposite direction press faces the camera. A fresh direction press completes the turn.")]
     [SerializeField] private bool turnThroughCamera = true;
@@ -266,7 +272,7 @@ public sealed class SideViewPlayer : MonoBehaviour
         else
         {
             bool braking = Mathf.Abs(target) < 0.01f || velocity.x * target < 0f;
-            velocity.x = Mathf.MoveTowards(velocity.x, target, (braking ? 24f : 15f) * Time.fixedDeltaTime);
+            velocity.x = Mathf.MoveTowards(velocity.x, target, (braking ? this.braking : acceleration) * Time.fixedDeltaTime);
         }
         UpdateGrounding(ref velocity);
         if (jumpQueued)

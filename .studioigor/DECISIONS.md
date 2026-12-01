@@ -13,3 +13,4 @@ decision is not deleted: a new line says "replaces #N".
 | 5 | 2026-12-01 | 4 | look-dev on Cell: PPv2 shared profile Art/Look/ConcreteFog_Post.asset, matte concrete on all Weathered Surface materials, green lights → cool white, haze card + dust beam; tool: Scripts/Editor/ConcreteFogLook.cs | — | agent | art bible Concrete & Fog; one tool applies the look to every level |
 | 6 | 2026-12-01 | 4 | look-dev approved: Concrete & Fog as built in Cell; roll out to all levels | — | user | user: 'Так, раскатывай' |
 | 7 | 2026-12-01 | 4 | robe 048 readability: subtle self-emission (albedo as emission, 0.16/0.085/0.045) + grading saturation -10 instead of -22 | — | agent | hero lost in dark vent start; robe is the only warm accent per art bible |
+| 8 | 2026-12-01 | 4 | body weight as a separate visual component PrisonerWeight + FeelGym with F2 tuning panel | — | agent | user brief: heavy, alive body; keep gameplay logic intact |
