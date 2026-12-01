@@ -108,9 +108,9 @@ public sealed class SwimmingController : MonoBehaviour
 
         float dt = Time.fixedDeltaTime;
         bool input = SideViewPlayer.CanReadInput;
-        float ix = input ? Input.GetAxisRaw("Horizontal") : 0f;
-        float iy = input ? Input.GetAxisRaw("Vertical") : 0f;
-        bool sprint = input && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+        float ix = input ? GameInput.GetAxisRaw("Horizontal") : 0f;
+        float iy = input ? GameInput.GetAxisRaw("Vertical") : 0f;
+        bool sprint = input && (GameInput.GetKey(KeyCode.LeftShift) || GameInput.GetKey(KeyCode.RightShift));
         float factor = (sprint ? sprintMultiplier : 1f) * (oxygen != null ? oxygen.SpeedFactor : 1f);
 
         Vector3 v = body.linearVelocity;
@@ -175,7 +175,7 @@ public sealed class SwimmingController : MonoBehaviour
             Play(Random.Range(1.6f, 2.1f), 0.08f);
         }
 
-        if (!Locked && climb == null && SideViewPlayer.CanReadInput && !HeadUnder && Input.GetKeyDown(KeyCode.Space))
+        if (!Locked && climb == null && SideViewPlayer.CanReadInput && !HeadUnder && GameInput.GetKeyDown(KeyCode.Space))
         {
             Transform ledge = LedgeInReach();
             if (ledge != null) climb = StartCoroutine(ClimbOut(ledge));

@@ -63,8 +63,10 @@ public sealed class WaterInletValve : MonoBehaviour
         if (reachable && SideViewPlayer.CanReadInput)
         {
             if (SewerKeys.Pressed(KeyCode.E)) tapUntil = Time.time + tapHoldSeconds;
-            hold = Input.GetKey(KeyCode.E) || Time.time < tapUntil;
+            hold = GameInput.GetKey(KeyCode.E) || Time.time < tapUntil;
         }
+        if (reachable)
+            GameInput.OfferUse(wheel != null ? wheel : transform);
         if (reachable)
             SewerPrompt.Offer($"HOLD E  Turn the rusted valve   {Mathf.FloorToInt(Progress * 100f)}%", 2);
         Step(hold, Time.deltaTime);

@@ -71,7 +71,7 @@ public sealed class CellPuzzle : MonoBehaviour
             return;
         }
 
-        if (!Input.GetKeyDown(KeyCode.E))
+        if (!GameInput.GetKeyDown(KeyCode.E))
             return;
 
         lockedDoorMessageUntil = 0f;

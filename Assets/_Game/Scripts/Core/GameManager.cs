@@ -75,18 +75,18 @@ public sealed class GameManager : MonoBehaviour
 
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.Escape) &&
+        if (GameInput.GetKeyDown(KeyCode.Escape) &&
             (State == GameState.Playing || State == GameState.Paused))
         {
             TogglePause();
         }
 
-        if (State == GameState.Playing && Input.GetKeyDown(KeyCode.R))
+        if (State == GameState.Playing && GameInput.GetKeyDown(KeyCode.R))
         {
             RestartCurrentScene();
         }
 
-        if (State == GameState.Playing && Input.GetKeyDown(KeyCode.N))
+        if (State == GameState.Playing && GameInput.GetKeyDown(KeyCode.N))
         {
             CompleteCurrentLevel();
         }

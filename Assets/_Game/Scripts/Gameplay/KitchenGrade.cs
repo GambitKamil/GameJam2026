@@ -33,7 +33,9 @@ public sealed class KitchenGrade : MonoBehaviour
 
         if (material == null)
             material = new Material(grade) { hideFlags = HideFlags.HideAndDontSave };
-        material.SetFloat(WarmthId, Warmth);
+        // The phone look is an overcast neutral grey: neither the cold store's blue nor the kitchen's
+        // amber, so the wood and painted things keep their colour.
+        material.SetFloat(WarmthId, PhoneView.Active ? 0.45f + 0.15f * Warmth : Warmth);
         material.SetFloat(UnderwaterId, Underwater);
         material.SetFloat(SuffocationId, Suffocation);
         material.SetFloat(CellDesaturationId, cellDesaturation);

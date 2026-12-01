@@ -87,7 +87,7 @@ public sealed class PassageEscape : MonoBehaviour
         }
         if (escaped)
         {
-            if (Input.GetKeyDown(KeyCode.R))
+            if (GameInput.GetKeyDown(KeyCode.R))
             {
                 checkpoint = start;
                 checkpointCart = cart.Home.x;
@@ -109,7 +109,8 @@ public sealed class PassageEscape : MonoBehaviour
         }
         else
         {
-            if (Input.GetKeyDown(KeyCode.E)) ToggleCart();
+            if (holding || NearHandle(out _)) GameInput.OfferUse(cart.transform);
+            if (GameInput.GetKeyDown(KeyCode.E)) ToggleCart();
             if (holding) motion.SetHandTarget(cart.Handle(side), 1f);
 
             UpdateExposure(dt);

@@ -114,6 +114,7 @@ public sealed class SideViewPlayer : MonoBehaviour
     private void Awake()
     {
         body = GetComponent<Rigidbody>();
+        walkSpeed *= PhoneView.MoveSpeedNow;   // phone: a calmer pace (see PhoneView)
         cellMotion = GetComponent<CellMotion>();
         hasPrisonerModel = GetComponentInChildren<PrisonerAnimatorBridge>() != null;
         if (cellMotion != null)
@@ -128,7 +129,7 @@ public sealed class SideViewPlayer : MonoBehaviour
     private void Update()
     {
         bool canRead = CanReadInput;
-        bool ctrlDown = Input.GetKeyDown(KeyCode.LeftControl) || Input.GetKeyDown(KeyCode.RightControl);
+        bool ctrlDown = GameInput.GetKeyDown(KeyCode.LeftControl) || GameInput.GetKeyDown(KeyCode.RightControl);
         if (SlideAllowed && canRead && ctrlDown && Running && IsGrounded && !Stunned
             && Mathf.Abs(body.linearVelocity.x) > walkSpeed * 1.25f)
         {
@@ -137,16 +138,17 @@ public sealed class SideViewPlayer : MonoBehaviour
         }
         if (slideTime > 0f)
             slideTime -= Time.deltaTime;
-        Crouching = cellMotion != null && canRead && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+        Crouching = cellMotion != null && canRead && (GameInput.GetKey(KeyCode.LeftControl) || GameInput.GetKey(KeyCode.RightControl)
             || ForceCrouch || Sliding);
         Running = canRead && runMultiplier > 1f && !Crouching &&
-            (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
-        float horizontal = canRead ? Input.GetAxisRaw("Horizontal") : 0f;
+            (GameInput.GetKey(KeyCode.LeftShift) || GameInput.GetKey(KeyCode.RightShift));
+        float horizontal = canRead ? GameInput.GetAxisRaw("Horizontal") : 0f;
         HeldInput = horizontal;
-        moveInput = turnThroughCamera && hasPrisonerModel && cellMotion != null
+        // Phone: a plain turn straight to the other side, no stop facing the camera.
+        moveInput = turnThroughCamera && !PhoneView.Active && hasPrisonerModel && cellMotion != null
             ? GateTurn(horizontal, canRead)
             : horizontal;
-        if (canRead && !DirectionTurnActive && jumpSpeed > 0f && JumpAllowed && Input.GetKeyDown(KeyCode.Space))
+        if (canRead && !DirectionTurnActive && jumpSpeed > 0f && JumpAllowed && GameInput.GetKeyDown(KeyCode.Space))
             jumpQueued = true;
     }
 

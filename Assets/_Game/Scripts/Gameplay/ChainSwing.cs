@@ -118,7 +118,9 @@ public sealed class ChainSwing : MonoBehaviour
             Simulate(dt, 0f, chainLength);
             if (climb == null && player.enabled && SideViewPlayer.CanReadInput)
             {
-                if (Input.GetKeyDown(KeyCode.E)) bufferedGrab = Time.time;
+                Vector3 top = pivot.position;
+                GameInput.OfferUse((top + End) * 0.5f, Vector3.Distance(top, End) * 0.5f + 0.3f);
+                if (GameInput.GetKeyDown(KeyCode.E)) bufferedGrab = Time.time;
                 if (bufferedGrab >= 0f && Time.time - bufferedGrab < grabBuffer && CanReach(out float along))
                     Grab(along);
             }
@@ -220,7 +222,7 @@ public sealed class ChainSwing : MonoBehaviour
 
     private void UpdateHanging(float dt)
     {
-        swingInput = SideViewPlayer.CanReadInput ? Input.GetAxisRaw("Horizontal") : 0f;
+        swingInput = SideViewPlayer.CanReadInput ? GameInput.GetAxisRaw("Horizontal") : 0f;
         float drive = 0f;
         if (Mathf.Abs(swingInput) > 0.1f)
         {
@@ -234,7 +236,7 @@ public sealed class ChainSwing : MonoBehaviour
         Simulate(dt, drive, holdLength);
         PlaceHero(dt);
 
-        if (SideViewPlayer.CanReadInput && Input.GetKeyDown(KeyCode.Space))
+        if (SideViewPlayer.CanReadInput && GameInput.GetKeyDown(KeyCode.Space))
         {
             if (ReleaseReaches(out _))
                 Release();

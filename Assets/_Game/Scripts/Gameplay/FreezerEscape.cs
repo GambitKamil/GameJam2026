@@ -123,7 +123,7 @@ public sealed partial class FreezerEscape : MonoBehaviour
         if (resetting || arriving)
             return;
 
-        if (Input.GetKeyDown(KeyCode.R) && phase != Phase.Kitchen && GameManager.Instance == null)
+        if (GameInput.GetKeyDown(KeyCode.R) && phase != Phase.Kitchen && GameManager.Instance == null)
         {
             Restart();
             return;
@@ -134,16 +134,19 @@ public sealed partial class FreezerEscape : MonoBehaviour
             Advance(Time.deltaTime);
             if (phase == Phase.Trapped && climb == null && leverPull == null)
             {
-                if (Input.GetKeyDown(KeyCode.E))
+                OfferUseTarget();
+                if (GameInput.GetKeyDown(KeyCode.E))
                     Use();
-                if (heldCrate == null && Input.GetKeyDown(KeyCode.Space))
+                if (heldCrate == null && GameInput.GetKeyDown(KeyCode.Space))
                     TryClimb();
             }
-            else if (phase == Phase.Blackout && climb == null && Input.GetKeyDown(KeyCode.E))
+            else if (phase == Phase.Blackout && climb == null && NearShutterButton())
+                GameInput.OfferUse(shutterButton);
+            if (phase == Phase.Blackout && climb == null && GameInput.GetKeyDown(KeyCode.E))
             {
                 TryLiftLaundryShutter();
             }
-            if (phase == Phase.Blackout && climb == null && heldCrate == null && Input.GetKeyDown(KeyCode.Space))
+            if (phase == Phase.Blackout && climb == null && heldCrate == null && GameInput.GetKeyDown(KeyCode.Space))
                 TryClimb();
         }
 
@@ -401,6 +404,19 @@ public sealed partial class FreezerEscape : MonoBehaviour
         {
             float beat = Time.time * 2.2f;
             cookArm.localRotation = Quaternion.Euler(7f * Mathf.Sin(beat), 9f * Mathf.Cos(beat), 13f * Mathf.Sin(beat * 1.6f));
+        }
+    }
+
+    // What a tap on the phone may use right now: the same choices Use makes.
+    private void OfferUseTarget()
+    {
+        if (heldCrate != null) GameInput.OfferUse(heldCrate.transform);
+        else if (CanPullLever()) GameInput.OfferUse(leverGrip.position, 0.4f);
+        else if (NearBrokenRelease()) GameInput.OfferUse(brokenRelease);
+        else
+        {
+            BoxCollider crate = CrateInReach();
+            if (crate != null) GameInput.OfferUse(crate.transform);
         }
     }
 

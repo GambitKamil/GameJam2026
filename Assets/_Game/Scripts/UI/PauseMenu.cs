@@ -142,7 +142,7 @@ public sealed class PauseMenu : MonoBehaviour
 #if UNITY_EDITOR
     private void Update()
     {
-        if (game != null || !Input.GetKeyDown(KeyCode.Escape))
+        if (game != null || !GameInput.GetKeyDown(KeyCode.Escape))
             return;
 
         if (previewPaused)

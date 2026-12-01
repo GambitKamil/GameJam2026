@@ -67,6 +67,9 @@ public sealed class CellEscape : MonoBehaviour
     private BoxCollider gateBlocker;
     private bool aimingRope;
 
+    // The cell key, for the phone look's glint (see PhoneLook).
+    public Transform Key => key;
+
     private void Awake()
     {
         levelCamera = Camera.main;
@@ -291,7 +294,7 @@ public sealed class CellEscape : MonoBehaviour
             return;
         }
 
-        if (GameManager.Instance == null && Input.GetKeyDown(KeyCode.R))
+        if (GameManager.Instance == null && GameInput.GetKeyDown(KeyCode.R))
         {
             RestartPreview();
             return;
@@ -304,10 +307,27 @@ public sealed class CellEscape : MonoBehaviour
             return;
         }
 
+        OfferUseTargets();
         if (UpdateRopeAim())
             return;
-        if (Input.GetKeyDown(KeyCode.E))
+        if (GameInput.GetKeyDown(KeyCode.E))
             Interact();
+    }
+
+    // What a tap on the phone may use right now: the same choices Interact makes.
+    private void OfferUseTargets()
+    {
+        if (moving || motion.Busy)
+            return;
+        if (!haveRod && stage == Stage.KeyBehindGate && NearRope())
+        {
+            if (sheetRope != null) GameInput.OfferUse(sheetRope.Grip, 0.35f);
+            else GameInput.OfferUse(rod);
+        }
+        else if (stage == Stage.KeyWithinReach && Near(key, 0.72f))
+            GameInput.OfferUse(key);
+        else if (stage == Stage.GateOpen && Near(exit, 1f))
+            GameInput.OfferUse(exit);
     }
 
     // The prisoner keeps walking through the open door while the screen fades,
@@ -693,14 +713,15 @@ public sealed class CellEscape : MonoBehaviour
             EndRopeAim();
             return false;
         }
-        if (Input.GetMouseButtonDown(0))
+        GameInput.RequestAim();
+        if (GameInput.GetMouseButtonDown(0))
             aimingRope = true;
         if (!aimingRope)
             return false;
 
         Vector3 ring = RopeKeyContact;
         var targetPlane = new Plane(Vector3.forward, ring);
-        Ray ray = levelCamera.ScreenPointToRay(Input.mousePosition);
+        Ray ray = levelCamera.ScreenPointToRay(GameInput.mousePosition);
         Vector3 point = targetPlane.Raycast(ray, out float distance) ? ray.GetPoint(distance) : ring;
         point.y = Mathf.Max(ring.y, point.y);
         Vector3 grip = motion.HandPosition;
@@ -708,7 +729,7 @@ public sealed class CellEscape : MonoBehaviour
         motion.SetAim(point - grip, true);
         bread?.ShowAimDot(point);
 
-        if (Input.GetMouseButtonUp(0))
+        if (GameInput.GetMouseButtonUp(0))
         {
             EndRopeAim();
             StartCoroutine(PullKeyWithSheetRope(point));

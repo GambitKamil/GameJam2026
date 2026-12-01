@@ -131,6 +131,8 @@ public sealed class VentilationPlayerActions : MonoBehaviour
         LeverController lever = LeverInReach();
         bool nearCart = holding || hiding.CanEnter(cartReach);
 
+        if (lever != null && !holding) GameInput.OfferUse(lever.transform);
+        else if (holding || (nearCart && player.IsGrounded)) GameInput.OfferUse(cart.transform);
         if (Pressed(KeyCode.E))
         {
             if (lever != null && !holding) PullLever(lever);
@@ -168,7 +170,7 @@ public sealed class VentilationPlayerActions : MonoBehaviour
     // where KeyCode can miss them on macOS.
     private static bool Pressed(KeyCode key)
     {
-        if (Input.GetKeyDown(key))
+        if (GameInput.GetKeyDown(key))
             return true;
         string typed = Input.inputString;
         if (string.IsNullOrEmpty(typed))

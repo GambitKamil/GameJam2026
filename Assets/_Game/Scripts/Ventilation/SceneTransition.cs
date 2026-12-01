@@ -51,7 +51,7 @@ public sealed class SceneTransition : MonoBehaviour
 
     private void Update()
     {
-        if (waitingForReplay && Input.GetKeyDown(KeyCode.R))
+        if (waitingForReplay && GameInput.GetKeyDown(KeyCode.R))
         {
             waitingForReplay = false;
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex >= 0

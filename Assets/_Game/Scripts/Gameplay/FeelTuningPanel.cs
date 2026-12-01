@@ -19,7 +19,7 @@ public sealed class FeelTuningPanel : MonoBehaviour
 
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.F2))
+        if (GameInput.GetKeyDown(KeyCode.F2))
             visible = !visible;
     }
 

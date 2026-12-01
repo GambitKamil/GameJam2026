@@ -88,7 +88,7 @@ public sealed class LadderClimbController : MonoBehaviour
             return;
         }
         SewerPrompt.Offer("SPACE  Grab the ladder", 3);
-        if (SideViewPlayer.CanReadInput && Input.GetKeyDown(KeyCode.Space))
+        if (SideViewPlayer.CanReadInput && GameInput.GetKeyDown(KeyCode.Space))
             climb = StartCoroutine(Climb());
     }
 

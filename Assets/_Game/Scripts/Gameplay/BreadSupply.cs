@@ -10,6 +10,8 @@ public sealed class BreadSupply : MonoBehaviour
     [SerializeField] private GameObject crumbTemplate;
     [SerializeField] private CellEscape escape;
     [SerializeField, Min(1)] private int pieces = 4;
+    [Tooltip("The loaf never runs out: eating or taking a piece leaves it whole.")]
+    [SerializeField] private bool endless = true;
     [SerializeField, Min(0.1f)] private float interactionReach = 0.9f;
     [SerializeField, Min(0.1f)] private float throwSpeed = 8.5f;
 
@@ -52,9 +54,11 @@ public sealed class BreadSupply : MonoBehaviour
             return;
         }
 
-        if (Input.GetKeyDown(KeyCode.E) && TryEatAtTable())
+        if (!IsHoldingPiece && IsNearTable() && HasBread)
+            GameInput.OfferUse(loaf);
+        if (GameInput.GetKeyDown(KeyCode.E) && TryEatAtTable())
             return;
-        if (Input.GetKeyDown(KeyCode.Q))
+        if (GameInput.GetKeyDown(KeyCode.Q))
             TakePieceForThrow();
         if (!IsHoldingPiece || motion.Busy)
         {
@@ -63,13 +67,14 @@ public sealed class BreadSupply : MonoBehaviour
             return;
         }
 
-        if (Input.GetMouseButtonDown(0))
+        GameInput.RequestAim();
+        if (GameInput.GetMouseButtonDown(0))
             aiming = true;
         if (!aiming)
             return;
 
-        bool released = Input.GetMouseButtonUp(0);
-        if (!released && !Input.GetMouseButton(0))
+        bool released = GameInput.GetMouseButtonUp(0);
+        if (!released && !GameInput.GetMouseButton(0))
         {
             EndAim();
             return;
@@ -77,7 +82,7 @@ public sealed class BreadSupply : MonoBehaviour
 
         Vector3 center = player.transform.position + Vector3.up * 0.48f;
         var plane = new Plane(Vector3.forward, center);
-        Ray ray = levelCamera.ScreenPointToRay(Input.mousePosition);
+        Ray ray = levelCamera.ScreenPointToRay(GameInput.mousePosition);
         if (plane.Raycast(ray, out float distance))
         {
             Vector3 offset = ray.GetPoint(distance) - center;
@@ -137,6 +142,8 @@ public sealed class BreadSupply : MonoBehaviour
     {
         if (!HasBread)
             return false;
+        if (endless)
+            return true;
 
         remaining--;
         loaf.localScale = new Vector3(loafScale.x * remaining / pieces, loafScale.y, loafScale.z);

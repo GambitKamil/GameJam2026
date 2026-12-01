@@ -64,6 +64,7 @@ public sealed class DrainControlLever : MonoBehaviour
             drainSound.volume = Mathf.MoveTowards(drainSound.volume, IsClosed || !SewerKeys.HeroInSewer ? 0f : 0.22f, Time.deltaTime * 0.6f);
         if (IsClosed || pulling != null || !InReach) return;
         SewerPrompt.Offer("E  Pull DRAIN CONTROL", 2);
+        GameInput.OfferUse(transform);
         if (SideViewPlayer.CanReadInput && SewerKeys.Pressed(KeyCode.E))
             pulling = StartCoroutine(Pull());
     }

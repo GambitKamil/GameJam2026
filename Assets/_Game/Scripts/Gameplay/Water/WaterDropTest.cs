@@ -8,7 +8,7 @@ public sealed class WaterDropTest : MonoBehaviour
 
     private void Update()
     {
-        if (Time.time >= next || Input.GetKeyDown(KeyCode.Space))
+        if (Time.time >= next || GameInput.GetKeyDown(KeyCode.Space))
         {
             next = Time.time + interval;
             var crate = GameObject.CreatePrimitive(PrimitiveType.Cube);

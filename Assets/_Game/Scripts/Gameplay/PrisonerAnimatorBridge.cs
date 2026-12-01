@@ -22,6 +22,16 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     static readonly int WalkId = Animator.StringToHash("Walk");
     static readonly int IdleId = Animator.StringToHash("Idle");
     static readonly int RunJumpLandId = Animator.StringToHash("Run_Jump_Land");
+    static readonly int RunLoopId = Animator.StringToHash("Run_Loop");
+
+    // Longer steps (PhoneView.Stride): the legs swing wider from the standing pose and the gait clips play
+    // slower by the same factor, so each step covers more ground and the feet still do not slide.
+    private float stride = 1f;
+    private float strideWeight;
+    private bool strideRestReady;
+    private Transform[] strideBones = new Transform[0];
+    private Quaternion[] strideRest = new Quaternion[0];
+    private float[] strideGain = new float[0];
     // A frame or two without support (a seam in the floor, a small step) is not a fall: the animator only
     // hears "airborne" after this long, or at once when he really takes off.
     const float AirborneDelay = 0.15f;
@@ -355,6 +365,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         body = GetComponentInParent<Rigidbody>();
         animator.applyRootMotion = false;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        modelScale *= PhoneView.HeroScaleNow;
         transform.localScale = Vector3.one * modelScale;
         baseLocalPosition = transform.localPosition;
 
@@ -372,6 +383,65 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (leftHand != null)
             rodSocketLeft = leftHand.Find("Socket_Rod_L");
         modelRenderers = GetComponentsInChildren<Renderer>(true);
+
+        stride = PhoneView.StrideNow;
+        if (stride > 1.001f)
+        {
+            // Thighs carry the step length; knees and arms follow partly so the swing stays in proportion.
+            var bones = new List<Transform>();
+            var rest = new List<Quaternion>();
+            var gain = new List<float>();
+            void Add(HumanBodyBones id, float share)
+            {
+                Transform bone = animator.GetBoneTransform(id);
+                if (bone == null) return;
+                bones.Add(bone);
+                rest.Add(bone.localRotation);   // replaced by the Idle pose once he stands still (WidenStride)
+                gain.Add(share);
+            }
+            Add(HumanBodyBones.LeftUpperLeg, 1f);
+            Add(HumanBodyBones.RightUpperLeg, 1f);
+            Add(HumanBodyBones.LeftLowerLeg, 0.5f);
+            Add(HumanBodyBones.RightLowerLeg, 0.5f);
+            Add(HumanBodyBones.LeftUpperArm, 0.6f);
+            Add(HumanBodyBones.RightUpperArm, 0.6f);
+            strideBones = bones.ToArray();
+            strideRest = rest.ToArray();
+            strideGain = gain.ToArray();
+        }
+    }
+
+    // Widens the Walk / Run_Loop leg swing after the animator posed the body (before the feet are grounded).
+    private void WidenStride()
+    {
+        if (strideBones.Length == 0)
+            return;
+        bool gait = false;
+        if (!inAction && heldState == null && !animator.IsInTransition(0))
+        {
+            int state = animator.GetCurrentAnimatorStateInfo(0).shortNameHash;
+            gait = strideRestReady && (state == WalkId || state == RunLoopId) && player != null && !player.Crouching;
+            // The swing is widened around the plain standing pose (the bind pose has the arms out in a T).
+            if (!strideRestReady && state == IdleId && groundSpeed < 0.05f)
+            {
+                for (int i = 0; i < strideBones.Length; i++)
+                    if (strideBones[i] != null)
+                        strideRest[i] = strideBones[i].localRotation;
+                strideRestReady = true;
+            }
+        }
+        // Fades in with speed and out at once on anything else (stops, jumps, actions).
+        float wanted = gait ? Mathf.Clamp01((groundSpeed - 0.2f) / 0.8f) : 0f;
+        strideWeight = wanted < strideWeight ? wanted : Mathf.MoveTowards(strideWeight, wanted, Time.deltaTime * 4f);
+        if (strideWeight <= 0.001f)
+            return;
+        for (int i = 0; i < strideBones.Length; i++)
+        {
+            if (strideBones[i] == null)
+                continue;
+            float t = 1f + (stride - 1f) * strideGain[i] * strideWeight;
+            strideBones[i].localRotation = Quaternion.SlerpUnclamped(strideRest[i], strideBones[i].localRotation, t);
+        }
     }
 
     private void Start()
@@ -401,13 +471,13 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         groundSpeed = vx;
         bool busy = motion.Busy && !doorwayWalking;
         animator.SetFloat(SpeedId, busy ? 0f : vx);
-        float walkRate = vx / (walkClipSpeed * modelScale);
+        float walkRate = vx / (walkClipSpeed * modelScale * stride);
         animator.SetFloat(WalkMulId, doorwayWalking ? walkRate : Mathf.Max(minimumPlaybackRate, walkRate));
         animator.SetFloat(SneakMulId, Mathf.Max(minimumPlaybackRate, vx / (sneakClipSpeed * modelScale)));
         animator.SetBool(CrouchId, !busy && player != null && player.Crouching);
         bool running = !busy && player != null && player.Running && vx > player.WalkSpeed * 1.1f;
         animator.SetBool(RunId, running);
-        animator.SetFloat(RunMulId, Mathf.Max(minimumPlaybackRate, vx / (runClipSpeed * modelScale)));
+        animator.SetFloat(RunMulId, Mathf.Max(minimumPlaybackRate, vx / (runClipSpeed * modelScale * stride)));
         // While a script owns the pose, keep Grounded false so Jump_Air (it has a Grounded exit) is not left early.
         bool supported = player == null || player.IsGrounded;
         airTime = supported ? 0f : airTime + Time.deltaTime;
@@ -659,6 +729,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
 
         UpdateFacing();
         transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        WidenStride();
         KeepFeetOnPlayer();
         if (heldState != null && heldOffset != Vector3.zero)
             transform.position += heldOffset;

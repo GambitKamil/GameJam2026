@@ -137,7 +137,7 @@ public sealed class PrisonerSceneHooks : MonoBehaviour
 
     private void TestKeys()
     {
-        if (Input.GetKeyDown(KeyCode.F6) && player != null)
+        if (GameInput.GetKeyDown(KeyCode.F6) && player != null)
         {
             testMovement = !testMovement;
             runField?.SetValue(player, testMovement ? Mathf.Max(baseRun, 1.6f) : baseRun);

@@ -6,7 +6,7 @@ public static class SewerKeys
 {
     public static bool Pressed(KeyCode key)
     {
-        if (Input.GetKeyDown(key)) return true;
+        if (GameInput.GetKeyDown(key)) return true;
         string typed = Input.inputString;
         if (string.IsNullOrEmpty(typed)) return false;
         switch (key)

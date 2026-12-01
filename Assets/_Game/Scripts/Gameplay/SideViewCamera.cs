@@ -76,13 +76,14 @@ public sealed class SideViewCamera : MonoBehaviour
 
     private void Awake()
     {
+        view = GetComponent<Camera>();
+        PhoneView.PullBack(transform, view, target);
         if (target != null)
         {
             targetBody = target.GetComponent<Rigidbody>();
             heightOffset = transform.position.y - target.position.y;
             weight = target.GetComponentInChildren<PrisonerWeight>(true);
         }
-        view = GetComponent<Camera>();
         lookAheadOffset = lookAhead * lookAheadAtRest;
         baseDepth = transform.position.z;
         baseHeight = transform.position.y;

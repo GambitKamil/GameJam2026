@@ -50,6 +50,7 @@ public sealed class LaundryExitDoor : MonoBehaviour
     {
         if (Opened || busy || !InFront) return;
         SewerPrompt.Offer("E  Open the door", 3);
+        GameInput.OfferUse(transform);
         if (SideViewPlayer.CanReadInput && SewerKeys.Pressed(KeyCode.E))
             StartCoroutine(Open());
     }
