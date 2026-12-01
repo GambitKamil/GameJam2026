@@ -70,6 +70,16 @@ public sealed class CellEscape : MonoBehaviour
     // The cell key, for the phone look's glint (see PhoneLook).
     public Transform Key => key;
 
+    // The guard event after the gate (CellGuard/*) hooks in here.
+    public event System.Action GateOpened;
+    public Transform Gate => gate;
+    public Transform ExitDoor => exit;
+    public SideViewPlayer Player => player;
+    public bool IsGateOpen => stage >= Stage.GateOpen;
+    public bool Leaving => stage >= Stage.ExitOpen;
+    // Set by CellExitDoorController: the main door is locked and the guard event owns it.
+    public bool ExitHandledExternally { get; set; }
+
     private void Awake()
     {
         levelCamera = Camera.main;
@@ -326,7 +336,7 @@ public sealed class CellEscape : MonoBehaviour
         }
         else if (stage == Stage.KeyWithinReach && Near(key, 0.72f))
             GameInput.OfferUse(key);
-        else if (stage == Stage.GateOpen && Near(exit, 1f))
+        else if (stage == Stage.GateOpen && Near(exit, 1f) && !ExitHandledExternally)
             GameInput.OfferUse(exit);
     }
 
@@ -435,8 +445,49 @@ public sealed class CellEscape : MonoBehaviour
             StartCoroutine(PullKey());
         else if (stage == Stage.KeyWithinReach && Near(key, 0.72f))
             StartCoroutine(PickUpKeyAndOpenGate());
-        else if (stage == Stage.GateOpen && Near(exit, 1f))
+        else if (stage == Stage.GateOpen && Near(exit, 1f) && !ExitHandledExternally)
             StartCoroutine(Open(exit, -100f, Stage.ExitOpen));
+    }
+
+    // The guard event's way out: the prisoner pushes the unlocked door open (slowly), then the scene
+    // ends as before once he walks through it.
+    public IEnumerator OpenExitDoor(float seconds)
+    {
+        yield return Open(exit, -100f, Stage.ExitOpen, seconds);
+    }
+
+    // Straight into the walk through the open door and the hand-over to the corridor.
+    public void LeaveThroughExit()
+    {
+        if (stage == Stage.Complete)
+            return;
+        stage = Stage.Complete;
+        StartCoroutine(WalkThroughExit());
+    }
+
+    // Retry from the checkpoint: the gate puzzle is already solved. The gate stands open, the key is used,
+    // the mouse has gone, and the prisoner stands just through the gate.
+    public void RestoreGateOpen(Vector3 standAt, int facing)
+    {
+        stage = Stage.GateOpen;
+        haveRod = false;
+        moving = false;
+        gate.rotation = Quaternion.AngleAxis(100f, Vector3.up) * gate.rotation;
+        if (gateBlocker != null)
+            gateBlocker.enabled = false;
+        key.gameObject.SetActive(false);
+        mouse.gameObject.SetActive(false);
+        if (followCamera != null)
+            followCamera.StopFramingSubject();
+        var body = player.GetComponent<Rigidbody>();
+        float fromX = body.position.x;
+        body.position = standAt;
+        player.transform.position = standAt;
+        motion.Face(facing);
+        Physics.SyncTransforms();
+        // Start the follow camera on him instead of panning across the cell.
+        if (levelCamera != null)
+            levelCamera.transform.position += Vector3.right * (standAt.x - fromX);
     }
 
     private IEnumerator PickUpRod()
@@ -984,13 +1035,12 @@ public sealed class CellEscape : MonoBehaviour
         return prisoner != null ? prisoner.WristForGrip(palm) : palm;
     }
 
-    private IEnumerator Open(Transform door, float angle, Stage next)
+    private IEnumerator Open(Transform door, float angle, Stage next, float duration = 0.56f)
     {
         moving = true;
         Collider blocker = door.GetComponent<Collider>();
         Quaternion closed = door.rotation;
         Quaternion open = Quaternion.AngleAxis(angle, Vector3.up) * closed;
-        const float duration = 0.56f;
         Transform handle = door == gate ? gateLock : door.Find("Handle");
         yield return FaceDoor(handle != null ? handle : door);
         if (door == exit && handle != null)
@@ -1021,6 +1071,8 @@ public sealed class CellEscape : MonoBehaviour
         blocker.enabled = false;
         stage = next;
         moving = false;
+        if (next == Stage.GateOpen)
+            GateOpened?.Invoke();
     }
 
     private IEnumerator FaceDoor(Transform contact)
@@ -1073,7 +1125,7 @@ public sealed class CellEscape : MonoBehaviour
         string prompt = null;
         if (stage == Stage.Complete)
             prompt = "Cell complete.  R - Restart";
-        else if (!moving && stage == Stage.GateOpen && Near(exit, 1f))
+        else if (!moving && stage == Stage.GateOpen && Near(exit, 1f) && !ExitHandledExternally)
             prompt = "E - Open door";
         else if (!moving && stage == Stage.KeyWithinReach && Near(key, 0.72f))
             prompt = "E - Pick up the keys and unlock gate";

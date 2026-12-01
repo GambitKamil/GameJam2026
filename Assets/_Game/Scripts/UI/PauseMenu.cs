@@ -77,6 +77,7 @@ public sealed class PauseMenu : MonoBehaviour
         media.BindButton(openSettings, ShowSettings);
         media.BindButton(finish, Finish);
         media.BindButton(back, ShowActions);
+        AddVibrationToggle();
         ApplyMenuStyle();
         music.onValueChanged.AddListener(value => audioSettings?.SetMusicVolume(value));
         effects.onValueChanged.AddListener(value => audioSettings?.SetSfxVolume(value));
@@ -88,10 +89,38 @@ public sealed class PauseMenu : MonoBehaviour
         }
     }
 
+    // Settings: "Vibration: On / Off" (iPhone haptics), made from the Back button so it shares its look.
+    private Button vibration;
+
+    private void AddVibrationToggle()
+    {
+        if (back == null || settings == null || vibration != null)
+            return;
+        GameObject copy = Instantiate(back.gameObject, back.transform.parent);
+        copy.name = "Vibration";
+        copy.transform.SetSiblingIndex(back.transform.GetSiblingIndex());
+        vibration = copy.GetComponent<Button>();
+        vibration.onClick.RemoveAllListeners();
+        media.BindButton(vibration, () =>
+        {
+            Haptics.Enabled = !Haptics.Enabled;
+            ShowVibration();
+            Haptics.Play(Haptics.Strength.Medium);
+        });
+        ShowVibration();
+    }
+
+    private void ShowVibration()
+    {
+        var label = vibration != null ? vibration.GetComponentInChildren<TMPro.TMP_Text>(true) : null;
+        if (label != null)
+            label.text = Haptics.Enabled ? "Vibration: On" : "Vibration: Off";
+    }
+
     // Same look as the main menu: a raised title, text-only buttons that grow on hover, warm sliders.
     private void ApplyMenuStyle()
     {
-        foreach (Button button in new[] { resume, openSettings, finish, back })
+        foreach (Button button in new[] { resume, openSettings, finish, back, vibration })
         {
             if (button == null) continue;
             var label = button.GetComponentInChildren<TMPro.TMP_Text>(true);

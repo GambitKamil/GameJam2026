@@ -25,8 +25,16 @@ public sealed partial class CellMotion
     private Vector3 wakeNearHome;
     private Vector3 wakeFarHome;
 
+    // Set by the cell checkpoint before the scene reloads: he is already up, standing by the open gate.
+    public static bool SkipWakeOnce { get; set; }
+
     private IEnumerator Start()
     {
+        if (SkipWakeOnce)
+        {
+            SkipWakeOnce = false;
+            yield break;
+        }
         if (bunkMattress == null)
             yield break;
 
