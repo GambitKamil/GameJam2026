@@ -1,7 +1,7 @@
 # studioigor — Escape
 
 PROJECT: Escape
-PHASE: 1 — Idea
+PHASE: 4 — Environment
 UPDATED: 2026-12-01 06:54
 
 ## Now

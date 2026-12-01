@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Yard block
+  m_Shader: {fileID: 4800000, guid: 3216745c96a35484ba7e464426695c12, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _GroundFog: 0.55
+    - _GroundFogBottom: -15
+    - _GroundFogTop: -8
+    - _HazeFar: 120
+    - _HazeMax: 0.82
+    - _HazeNear: 20
+    - _WindowFill: 0.07
+    m_Colors:
+    - _Color: {r: 0.07, g: 0.08, b: 0.088, a: 1}
+    - _HazeColor: {r: 0.3, g: 0.345, b: 0.37, a: 1}
+    - _WindowColor: {r: 1.1, g: 0.95, b: 0.75, a: 1}
+    - _WindowGrid: {r: 0.6, g: 0.45, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
