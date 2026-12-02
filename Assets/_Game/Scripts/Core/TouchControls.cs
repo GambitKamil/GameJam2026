@@ -30,6 +30,8 @@ public sealed class TouchControls : MonoBehaviour
     private const float EdgeBand = 0.14f;      // screen-width share that still walks while aiming
     private const float HitSlack = 1.2f;
     private const float HintSeconds = 7f;
+    private const float TopBand = 0.2f;        // screen-height share at the top: a touch there shows the pause button
+    private const float PauseShowSeconds = 3.5f;
 
     // Shows the controls off a phone too (editor tests); the mouse then acts as one finger.
     public static bool ForceOnDesktop { get; set; }
@@ -50,7 +52,7 @@ public sealed class TouchControls : MonoBehaviour
     // The last gesture recognised, for tests and on-device debugging.
     public static string LastGesture { get; private set; } = "";
 
-    private enum Kind { Button, Move, Swipe, Pointer, UseHold }
+    private enum Kind { Button, Move, Swipe, Pointer, UseHold, Reveal }
 
     private sealed class Finger
     {
@@ -95,6 +97,7 @@ public sealed class TouchControls : MonoBehaviour
     private SideViewPlayer player;
     private Camera view;
     private bool crouchLatched;
+    private float pauseShownUntil = -1f;
     private Image[] ripples;
     private float[] rippleAge;
     private int nextRipple;
@@ -204,6 +207,9 @@ public sealed class TouchControls : MonoBehaviour
             crouchLatched = false;
         SetVisible(Pad.Q, sceneUsesQ);
         SetVisible(Pad.F, sceneUsesF && !swimming);
+        // The screen stays clean while playing: the pause button only comes up after a touch at the top.
+        SetVisible(Pad.Pause, Time.unscaledTime < pauseShownUntil || HeldBy(Pad.Pause));
+        SetVisible(Pad.Restart, false);
 
         ReadTouches();
         Track(swimming);
@@ -276,6 +282,17 @@ public sealed class TouchControls : MonoBehaviour
             if (f == null)
             {
                 Button hit = HitTest(position);
+                // A touch along the top edge only brings up the pause button; it does not walk or jump.
+                if (hit == null && !aim && position.y > Screen.height * (1f - TopBand))
+                {
+                    pauseShownUntil = now + PauseShowSeconds;
+                    LastGesture = $"top touch: pause shown at {Time.frameCount}";
+                    if (!ended)
+                        fingers[id] = new Finger { kind = Kind.Reveal, start = position, startTime = now };
+                    continue;
+                }
+                if (hit != null && hit.pad == Pad.Pause)
+                    pauseShownUntil = now + PauseShowSeconds;
                 if (ended)
                 {
                     // A quick tap can begin and end inside one frame: Unity then shows only its end.
@@ -384,6 +401,13 @@ public sealed class TouchControls : MonoBehaviour
             }
         }
         PointerHeld = pointerFinger != NoFinger;
+    }
+
+    private bool HeldBy(Pad pad)
+    {
+        foreach (Finger f in fingers.Values)
+            if (f.kind == Kind.Button && f.pad == pad) return true;
+        return false;
     }
 
     private static bool AtEdge(Vector2 screen) =>
@@ -686,7 +710,7 @@ public sealed class TouchControls : MonoBehaviour
         hint.alignment = TextAnchor.MiddleCenter;
         hint.color = Color.clear;
         hint.raycastTarget = false;
-        hint.text = "Hold left or right to walk     Swipe up to jump     Swipe down to crouch     Tap a thing to use it";
+        hint.text = "Hold left or right to walk     Swipe up to jump     Swipe down to crouch     Tap a thing to use it     Touch the top for pause";
     }
 
     private void Add(Pad pad, Vector2 anchor, Vector2 position, float size, Sprite disc, Sprite ring, Font font, string label)

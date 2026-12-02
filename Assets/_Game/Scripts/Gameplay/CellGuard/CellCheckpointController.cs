@@ -1,8 +1,8 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// The cell's checkpoint: reached the moment the inner gate swings open. Caught after that, GAME OVER asks
-// for Retry and the cell reloads straight into that moment (gate open, key used, mouse gone, the prisoner
+// The cell's checkpoint: reached the moment the inner gate swings open. Caught after that, the picture goes
+// black (no caption, like every defeat) and the cell reloads straight into that moment (gate open, key used, mouse gone, the prisoner
 // standing just through the gate, no wake-up): the bread, mouse and rope puzzle is never replayed.
 // A fresh scene restores every part of the guard event (guard, doors, torch, keys, bunk) to its start.
 public sealed class CellCheckpointController : MonoBehaviour
@@ -29,7 +29,7 @@ public sealed class CellCheckpointController : MonoBehaviour
             Reached = false;
     }
 
-    public static void Fail() => GameOverScreen.Show(true, "Back to the checkpoint");
+    public static void Fail() => GameOverScreen.Show();
 
     private void Awake()
     {
@@ -55,7 +55,6 @@ public sealed class CellCheckpointController : MonoBehaviour
         Vector3 spot = standAt;
         spot.y = cell.Player.transform.position.y;
         cell.RestoreGateOpen(spot, facing);
-        ScreenCaption.Show("Checkpoint", 1.4f);
     }
 
     private void OnGateOpened() => Reached = true;

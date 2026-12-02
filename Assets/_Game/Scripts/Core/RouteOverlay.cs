@@ -22,6 +22,9 @@ public sealed partial class RouteOverlay : MonoBehaviour
     private RectTransform intro;
     private RectTransform finish;
     private Button start;
+    private RectTransform menuTitle;
+    private RectTransform menuControls;
+    private IconButtonHover menuControlsHover;
     private Button introBack;
     private UnityEngine.UI.Button skip;
     private UnityEngine.UI.Text introStatus;
@@ -83,10 +86,19 @@ public sealed partial class RouteOverlay : MonoBehaviour
         menuBackdrop = CreateFill("Menu Backdrop", root, Color.black).rectTransform;
         BuildMenuBackdrop();
 
+        // Landscape menu (phone first): round icon buttons along the top left, ESCAPE big in the middle,
+        // the Controls page in its place when asked for.
         menu = CreateFill("Menu", root, Color.clear).rectTransform;
-        MenuStyle.Emboss(CreateLabel(menu, "Escape", 72, 112, 900, 96), 5);
-        start = CreateButton(menu, "Start Game", 0);
+        float unit = 720f / 1080f;
+        menuTitle = IconMenu.Title(menu, unit).rectTransform;
+        menuControls = IconMenu.ControlsPage(menu, unit, PhoneView.Active);
+        menuControls.gameObject.SetActive(false);
+        RectTransform row = IconMenu.TopRow(IconMenu.SafeArea(menu), unit);
+        start = IconMenu.Add(row, IconMenu.Icon.Play, "Play", unit);
         menuMedia.BindButton(start, game.StartGame);
+        Button controls = IconMenu.Add(row, IconMenu.Icon.Controls, "Controls", unit);
+        menuControlsHover = controls.GetComponent<IconButtonHover>();
+        menuMedia.BindButton(controls, () => ShowMenuControls(!menuControls.gameObject.activeSelf));
 
         intro = CreateFill("Intro", root, Color.clear).rectTransform;
         CreateLabel(intro, "Intro", 54, 105, 660, 76);
@@ -97,6 +109,13 @@ public sealed partial class RouteOverlay : MonoBehaviour
         menuMedia.BindButton(introBack, game.ReturnToMenu);
 
         BuildLevelInterface(root);
+    }
+
+    private void ShowMenuControls(bool on)
+    {
+        menuControls.gameObject.SetActive(on);
+        menuTitle.gameObject.SetActive(!on);
+        menuControlsHover.Lit = on;
     }
 
     private void BuildMenuBackdrop()
@@ -146,6 +165,8 @@ public sealed partial class RouteOverlay : MonoBehaviour
             menuBackdrop.gameObject.SetActive(false);
         }
         menu.gameObject.SetActive(state == GameState.Menu);
+        if (state == GameState.Menu)
+            ShowMenuControls(false);
         intro.gameObject.SetActive(state == GameState.Intro);
         finish.gameObject.SetActive(state == GameState.Finished);
         gameplayHud.gameObject.SetActive(state == GameState.Playing);

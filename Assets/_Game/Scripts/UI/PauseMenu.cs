@@ -79,6 +79,7 @@ public sealed class PauseMenu : MonoBehaviour
         media.BindButton(back, ShowActions);
         AddVibrationToggle();
         ApplyMenuStyle();
+        BuildLandscape();
         music.onValueChanged.AddListener(value => audioSettings?.SetMusicVolume(value));
         effects.onValueChanged.AddListener(value => audioSettings?.SetSfxVolume(value));
 
@@ -87,6 +88,74 @@ public sealed class PauseMenu : MonoBehaviour
             game.StateChanged += OnGameStateChanged;
             OnGameStateChanged(game.State);
         }
+    }
+
+    // ---------------------------------------------------------------- landscape layout
+
+    // Like the main menu: round icon buttons along the top left (Continue, Controls, Settings, Main Menu),
+    // ESCAPE big in the middle; Controls and Settings open in its place. The prefab's vertical list stays
+    // hidden; its buttons' actions move onto the icons.
+    private GameObject controlsPage;
+    private IconButtonHover controlsHover, settingsHover;
+
+    private void BuildLandscape()
+    {
+        var root = (RectTransform)overlay.transform;
+        var scaler = overlay.GetComponentInParent<CanvasScaler>();
+        float unit = scaler != null && scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize
+            ? scaler.referenceResolution.y / 1080f : 1f;
+
+        actions.SetActive(false);
+        var main = IconMenu.Rect("Landscape Main", root);
+        IconMenu.Stretch(main);
+        IconMenu.Title(main, unit);
+        actions = main.gameObject;
+
+        controlsPage = IconMenu.ControlsPage(root, unit, PhoneView.Active).gameObject;
+        controlsPage.SetActive(false);
+
+        RectTransform row = IconMenu.TopRow(IconMenu.SafeArea(root), unit);
+        resume = IconMenu.Add(row, IconMenu.Icon.Play, "Continue", unit);
+        media.BindButton(resume, Resume);
+        Button controls = IconMenu.Add(row, IconMenu.Icon.Controls, "Controls", unit);
+        controlsHover = controls.GetComponent<IconButtonHover>();
+        media.BindButton(controls, () => { if (controlsPage.activeSelf) ShowActions(); else ShowControls(); });
+        openSettings = IconMenu.Add(row, IconMenu.Icon.Settings, "Settings", unit);
+        settingsHover = openSettings.GetComponent<IconButtonHover>();
+        media.BindButton(openSettings, () => { if (settings.activeSelf) ShowActions(); else ShowSettings(); });
+        finish = IconMenu.Add(row, IconMenu.Icon.Exit, "Main Menu", unit);
+        media.BindButton(finish, Finish);
+
+        // Settings in one row: music and effects side by side, vibration under them; the icon row closes it.
+        if (back != null) back.gameObject.SetActive(false);
+        var page = (RectTransform)settings.transform;
+        page.sizeDelta = new Vector2(1500f * unit, 520f * unit);
+        PlaceInRow(music, -430f, 10f, unit);
+        PlaceInRow(effects, 430f, 10f, unit);
+        if (vibration != null) PlaceInRow(vibration, 0f, -150f, unit);
+    }
+
+    private static void PlaceInRow(Selectable item, float x, float y, float unit)
+    {
+        if (item == null) return;
+        var rect = (RectTransform)item.transform;
+        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = new Vector2(x * unit, y * unit);
+        rect.sizeDelta = new Vector2(780f * unit, rect.sizeDelta.y);
+    }
+
+    private void ShowControls()
+    {
+        actions.SetActive(false);
+        settings.SetActive(false);
+        controlsPage.SetActive(true);
+        LightPages();
+    }
+
+    private void LightPages()
+    {
+        if (controlsHover != null) controlsHover.Lit = controlsPage != null && controlsPage.activeSelf;
+        if (settingsHover != null) settingsHover.Lit = settings.activeSelf;
     }
 
     // Settings: "Vibration: On / Off" (iPhone haptics), made from the Back button so it shares its look.
@@ -218,6 +287,8 @@ public sealed class PauseMenu : MonoBehaviour
         overlay.SetActive(true);
         actions.SetActive(true);
         settings.SetActive(false);
+        if (controlsPage != null) controlsPage.SetActive(false);
+        LightPages();
         resume.Select();
 
         media.Show();
@@ -237,16 +308,20 @@ public sealed class PauseMenu : MonoBehaviour
         music.SetValueWithoutNotify(audioSettings != null ? audioSettings.MusicVolume : 1f);
         effects.SetValueWithoutNotify(audioSettings != null ? audioSettings.SfxVolume : 1f);
         actions.SetActive(false);
+        if (controlsPage != null) controlsPage.SetActive(false);
         settings.SetActive(true);
-        (music.interactable ? (Selectable)music : back).Select();
+        LightPages();
+        (music.interactable ? (Selectable)music : openSettings).Select();
     }
 
     private void ShowActions()
     {
         PlayerPrefs.Save();
         settings.SetActive(false);
+        if (controlsPage != null) controlsPage.SetActive(false);
         actions.SetActive(true);
-        openSettings.Select();
+        LightPages();
+        resume.Select();
     }
 
     private void Resume()

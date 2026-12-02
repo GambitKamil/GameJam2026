@@ -5,8 +5,8 @@ using UnityEngine.UI;
 
 // Every defeat ends the same way: the picture sinks to black (no caption) and the level starts again from
 // its beginning (the corridor guard uses ScreenBlackout and its own checkpoints instead).
-// The cell after its gate is the exception: it asks for Retry (GAME OVER and a Retry button) and reloads
-// into its checkpoint (CellCheckpointController).
+// Show(true, ...) still offers GAME OVER with a Retry button, but no level uses it: the cell after its gate
+// reloads into its checkpoint (CellCheckpointController) through the plain black screen too.
 public sealed class GameOverScreen : MonoBehaviour
 {
     private const float FadeSeconds = 0.8f;
