@@ -57,6 +57,7 @@ public sealed class VentilationHud : MonoBehaviour
     public void ShowCentre(string text)
     {
         if (centre == null) return;
+        if (!KeyHints.Enabled) text = string.Empty;   // no captions over the game
         centre.text = text;
         centre.gameObject.SetActive(!string.IsNullOrEmpty(text));
     }

@@ -42,9 +42,13 @@ public static class KeyHints
     private static readonly Color Plate = new Color(0.02f, 0.025f, 0.03f, 0.88f);
     private static readonly Color CapFill = new Color(0.24f, 0.23f, 0.21f, 0.97f);
 
+    // The game shows no captions at all (no "Swipe to throw", no "E - Open door"): the player finds every
+    // interaction by trying, and the controls live in the menu's Controls page. Flip to bring the hints back.
+    public static bool Enabled = false;
+
     public static void Draw(string text, Tone tone = Tone.Normal)
     {
-        if (string.IsNullOrEmpty(text) || Event.current.type != EventType.Repaint) return;
+        if (!Enabled || string.IsNullOrEmpty(text) || Event.current.type != EventType.Repaint) return;
         Setup();
         if (frame != Time.frameCount || drawnThisPass.Contains(text))
         {

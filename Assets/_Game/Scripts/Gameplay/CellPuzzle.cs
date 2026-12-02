@@ -220,6 +220,8 @@ public sealed class CellPuzzle : MonoBehaviour
 
     private void DrawPrompt(Transform anchor, string text, float offset)
     {
+        if (!KeyHints.Enabled)
+            return;
         Vector3 screen = levelCamera.WorldToScreenPoint(anchor.position + Vector3.up * offset);
         if (screen.z <= 0f)
             return;

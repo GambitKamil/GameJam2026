@@ -35,49 +35,36 @@ public static class IconMenu
         var row = Rect("Icon Row", safeArea);
         row.anchorMin = row.anchorMax = row.pivot = new Vector2(0f, 1f);
         row.anchoredPosition = new Vector2(48f * unit, -40f * unit);
-        row.sizeDelta = new Vector2(900f * unit, 150f * unit);
+        row.sizeDelta = new Vector2(900f * unit, 120f * unit);
         var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-        layout.spacing = 46f * unit;
+        layout.spacing = 40f * unit;
         layout.childAlignment = TextAnchor.UpperLeft;
         layout.childControlWidth = layout.childControlHeight = false;
         layout.childForceExpandWidth = layout.childForceExpandHeight = false;
         return row;
     }
 
+    // Just the outline icon, no plate, ring or caption: it grows and warms up when pointed at or selected.
     public static Button Add(RectTransform row, Icon icon, string caption, float unit, UnityAction onClick = null)
     {
-        float size = 118f * unit;
+        float size = 92f * unit;
         var holder = Rect(caption, row);
-        holder.sizeDelta = new Vector2(size + 40f * unit, size + 44f * unit);
+        holder.sizeDelta = new Vector2(size + 24f * unit, size + 24f * unit);
+        var hit = holder.gameObject.AddComponent<Image>();
+        hit.color = Color.clear;   // invisible touch area, a little larger than the icon
 
         var face = Rect("Face", holder);
-        face.anchorMin = face.anchorMax = new Vector2(0.5f, 1f);
-        face.pivot = new Vector2(0.5f, 1f);
         face.sizeDelta = new Vector2(size, size);
-        var plate = face.gameObject.AddComponent<Image>();
-        plate.sprite = Disc();
-        plate.color = Plate;
-        var edge = Child(face, "Ring", Ring(), size, Lettering);
-        var glyph = Child(face, "Icon", IconSprite(icon), size * 0.6f, Lettering);
-
-        var label = Rect("Caption", holder).gameObject.AddComponent<Text>();
-        label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, 0f);
-        label.rectTransform.pivot = new Vector2(0.5f, 0f);
-        label.rectTransform.sizeDelta = new Vector2(220f * unit, 36f * unit);
-        label.font = Font;
-        label.fontSize = Mathf.RoundToInt(24f * unit);
-        label.alignment = TextAnchor.LowerCenter;
-        label.text = caption.ToUpperInvariant();
-        label.color = Lettering;
-        label.raycastTarget = false;
+        var glyph = Child(face, "Icon", IconSprite(icon), size, Lettering);
+        glyph.preserveAspect = true;
 
         var button = holder.gameObject.AddComponent<Button>();
-        button.targetGraphic = plate;
+        button.targetGraphic = hit;
         button.transition = Selectable.Transition.None;
         button.navigation = new Navigation { mode = Navigation.Mode.Horizontal };
         if (onClick != null) button.onClick.AddListener(onClick);
         var hover = holder.gameObject.AddComponent<IconButtonHover>();
-        hover.Bind(face, new Graphic[] { edge, glyph, label });
+        hover.Bind(face, new Graphic[] { glyph });
         return button;
     }
 

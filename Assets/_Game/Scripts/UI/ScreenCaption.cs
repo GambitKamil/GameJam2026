@@ -18,6 +18,8 @@ public sealed class ScreenCaption : MonoBehaviour
 
     public static void Show(string message, float seconds = 2.6f)
     {
+        if (!KeyHints.Enabled)
+            return;   // no captions over the game
         if (instance == null)
         {
             var go = new GameObject("Screen Caption");
