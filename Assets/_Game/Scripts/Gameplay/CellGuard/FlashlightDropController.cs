@@ -43,7 +43,9 @@ public sealed class FlashlightDropController : MonoBehaviour
         bang = bangs.Length > 0 ? bangs[0] : null;
     }
 
-    public IEnumerator Drop(CellGuardController guard, int awaySide)
+    // lookAt: where the beam ends up pointing from the floor (the fight and the wall behind it, so their
+    // shadows climb the wall); none = restYaw.
+    public IEnumerator Drop(CellGuardController guard, int awaySide, Vector3? lookAt = null)
     {
         Settled = false;
         Light torch = guard.Torch;
@@ -74,8 +76,16 @@ public sealed class FlashlightDropController : MonoBehaviour
 
         // Where it lands: in front of him, a little towards the camera so it stays in view.
         Vector3 floor = new Vector3(start.x + awaySide * 0.55f, 0.06f, Mathf.Min(start.z, 0.1f) - 0.25f);
-        Quaternion tumbleAxis = Quaternion.AngleAxis(awaySide > 0 ? -1f : 1f, Vector3.forward);
-        Quaternion lying = Quaternion.Euler(-4f, restYaw, 0f);
+        Vector3 rollFrom = floor + Vector3.right * (awaySide * 0.12f);
+        Vector3 rollTo = rollFrom + new Vector3(awaySide * rollDistance, 0f, -0.08f);
+        float yawRest = restYaw, pitchRest = -4f;
+        if (lookAt.HasValue)
+        {
+            Vector3 d = lookAt.Value - rollTo;
+            yawRest = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+            pitchRest = Mathf.Clamp(-Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg, -25f, 0f);
+        }
+        torch.shadows = LightShadows.Hard;     // the sweeping beam throws real shadows as it rolls
         Quaternion fallEnd = Quaternion.Euler(10f, startRotation.eulerAngles.y + awaySide * 70f, 0f);
 
         // 1. The fall: an arc with a fast tumble end over end.
@@ -95,7 +105,7 @@ public sealed class FlashlightDropController : MonoBehaviour
 
         // 2. One small bounce.
         Quaternion bounceFrom = pivot.rotation;
-        Quaternion bounceTo = Quaternion.Euler(-2f, Mathf.LerpAngle(fallEnd.eulerAngles.y, restYaw, 0.35f), 0f);
+        Quaternion bounceTo = Quaternion.Euler(-2f, Mathf.LerpAngle(fallEnd.eulerAngles.y, yawRest, 0.35f), 0f);
         for (float t = 0f; t < bounceSeconds; t += Time.deltaTime)
         {
             float k = t / bounceSeconds;
@@ -106,11 +116,9 @@ public sealed class FlashlightDropController : MonoBehaviour
         Impact(0.55f);
 
         // 3. Rolls and spins to a stop; the beam sweeps across the walls and the ceiling glow.
-        Vector3 rollFrom = floor + Vector3.right * (awaySide * 0.12f);
-        Vector3 rollTo = rollFrom + new Vector3(awaySide * rollDistance, 0f, -0.08f);
-        // One extra turn on the floor before it settles pointing at restYaw.
+        // One extra turn on the floor before it settles pointing at its rest direction.
         float yawFrom = bounceTo.eulerAngles.y;
-        float yawTo = yawFrom + Mathf.DeltaAngle(yawFrom, restYaw) + (awaySide > 0 ? 360f : -360f);
+        float yawTo = yawFrom + Mathf.DeltaAngle(yawFrom, yawRest) + (awaySide > 0 ? 360f : -360f);
         float startIntensity = torch.intensity;
         for (float t = 0f; t < rollSeconds; t += Time.deltaTime)
         {
@@ -130,7 +138,7 @@ public sealed class FlashlightDropController : MonoBehaviour
         // Settle: the light keeps its own roll still, beam level along the floor.
         pivot.position = rollTo;
         pivot.rotation = Quaternion.Euler(-3f, yawTo, 0f) * Quaternion.AngleAxis(rollSpin, Vector3.forward);
-        torch.transform.rotation = Quaternion.Euler(-4f, yawTo, 0f);
+        torch.transform.rotation = Quaternion.Euler(pitchRest, yawTo, 0f);
         torch.intensity = restIntensity;
         torch.range = restRange;
         torch.spotAngle = restSpotAngle;
