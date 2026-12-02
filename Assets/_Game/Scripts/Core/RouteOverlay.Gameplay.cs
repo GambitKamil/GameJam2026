@@ -53,8 +53,8 @@ public sealed partial class RouteOverlay
             new Vector2(-24f, -24f), new Vector2(242f, 34f));
         CreateHudLabel(shortcuts, "Shortcuts", new Rect(11f, 0f, 220f, 34f), 16, SteelText).text =
             "<b>TAB</b>  Controls     <b>ESC</b>  Pause";
-        // Keyboard-only hint: on a phone the touch buttons (pause, R) sit in that corner instead.
-        shortcuts.gameObject.SetActive(!Application.isMobilePlatform);
+        // No caption over the game: the controls live in the menu's Controls page now (TAB still opens the guide).
+        shortcuts.gameObject.SetActive(false);
 
         controlGuide = PlacePanel("Control Guide", gameplayHud, Vector2.one,
             new Vector2(-24f, -67f), new Vector2(288f, 226f));

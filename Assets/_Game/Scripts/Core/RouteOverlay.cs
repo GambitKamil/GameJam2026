@@ -90,7 +90,7 @@ public sealed partial class RouteOverlay : MonoBehaviour
         // the Controls page in its place when asked for.
         menu = CreateFill("Menu", root, Color.clear).rectTransform;
         float unit = 720f / 1080f;
-        menuTitle = IconMenu.Title(menu, unit).rectTransform;
+        menuTitle = IconMenu.Rect("Menu Main", menu);   // no title: the corridor backdrop carries the menu
         menuControls = IconMenu.ControlsPage(menu, unit, PhoneView.Active);
         menuControls.gameObject.SetActive(false);
         RectTransform row = IconMenu.TopRow(IconMenu.SafeArea(menu), unit);

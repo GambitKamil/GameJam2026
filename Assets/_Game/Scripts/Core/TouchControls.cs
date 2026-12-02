@@ -103,7 +103,6 @@ public sealed class TouchControls : MonoBehaviour
     private int nextRipple;
     private Text hint;
     private float hintShownAt = -1f;
-    private static bool hintDone;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Install()
@@ -193,8 +192,7 @@ public sealed class TouchControls : MonoBehaviour
             shown = wanted;
             canvas.enabled = wanted;
             ClearAll();
-            if (wanted && !hintDone)
-                hintShownAt = Time.unscaledTime;
+            // No gesture caption over the game: the gestures are shown in the menu's Controls page.
         }
         if (!shown)
             return;
@@ -234,7 +232,7 @@ public sealed class TouchControls : MonoBehaviour
     {
         nextSceneScan = Time.unscaledTime + 1f;
         bool vent = FindAnyObjectByType<VentilationPlayerActions>() != null;
-        sceneUsesQ = vent || FindAnyObjectByType<BreadSupply>() != null;
+        sceneUsesQ = vent;   // the cell's bread is taken with a tap on the loaf and thrown with a swipe
         sceneUsesF = vent;
         swimmer = FindAnyObjectByType<SwimmingController>();
         player = FindAnyObjectByType<SideViewPlayer>();
@@ -635,7 +633,6 @@ public sealed class TouchControls : MonoBehaviour
             if (t > HintSeconds)
             {
                 hintShownAt = -1f;
-                hintDone = true;
                 hint.color = Color.clear;
             }
         }

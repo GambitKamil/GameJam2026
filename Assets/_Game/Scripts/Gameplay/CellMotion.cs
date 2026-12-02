@@ -105,6 +105,23 @@ public sealed partial class CellMotion : MonoBehaviour
         heldBread.name = "Bread In Hand";
         heldBread.transform.localScale *= 0.72f;
         heldBread.SetActive(true);
+        StartCoroutine(BallUp(heldBread.transform));
+    }
+
+    // The torn piece is squeezed into a ball in the hand: lumpy and bigger at first, then small and round.
+    private IEnumerator BallUp(Transform piece)
+    {
+        Vector3 size = piece.localScale;
+        for (float t = 0f; t < 0.5f && piece != null; t += Time.deltaTime)
+        {
+            float k = t / 0.5f;
+            float squeeze = Mathf.Sin(t * 38f) * 0.12f * (1f - k);
+            piece.localScale = new Vector3(size.x * (1.35f - 0.35f * k + squeeze), size.y * (0.8f + 0.2f * k - squeeze),
+                size.z * (1.2f - 0.2f * k));
+            yield return null;
+        }
+        if (piece != null)
+            piece.localScale = size;
     }
 
     public void Release()

@@ -1135,9 +1135,9 @@ public sealed class CellEscape : MonoBehaviour
         else if (!haveRod && stage == Stage.KeyBehindGate && NearRope())
             prompt = "E - Take the sheet rope    Hold Ctrl - Crouch";
         else if (bread != null && bread.IsHoldingPiece)
-            prompt = "Hold left mouse to aim. Release to throw.";
+            prompt = "Swipe to throw the bread";
         else if (bread != null && bread.IsNearTable() && stage == Stage.FindBread)
-            prompt = bread.HasBread ? "E - Eat bread    Q - Take bread to throw" : "No bread left.  R - Restart";
+            prompt = bread.HasBread ? "E - Take the bread" : "No bread left.  R - Restart";
         else if (bread != null && !bread.HasBread && !bread.ThrowInProgress && stage == Stage.FindBread)
             prompt = "No bread left.  R - Restart";
         else if (stage == Stage.FindBread && Near(gate, 1f))

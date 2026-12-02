@@ -107,8 +107,7 @@ public sealed class PauseMenu : MonoBehaviour
 
         actions.SetActive(false);
         var main = IconMenu.Rect("Landscape Main", root);
-        IconMenu.Stretch(main);
-        IconMenu.Title(main, unit);
+        IconMenu.Stretch(main);   // no title over the paused game: just the icon row
         actions = main.gameObject;
 
         controlsPage = IconMenu.ControlsPage(root, unit, PhoneView.Active).gameObject;

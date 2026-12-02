@@ -8,6 +8,8 @@
 
 - Main and pause menu corridor loop — supplied by Ali as `Game_menu_video.mp4` — `Assets/_Game/UI/PauseMenu/`
 - Liberation Sans — TextMesh Pro Essential Resources — SIL Open Font License, included in `Assets/_Game/UI/TextMesh Pro/Fonts/` — pause menu
+- Controls (d-pad) menu icon — supplied by Magomedkamil as `refs/kontrols.png` (source to confirm before release) — recoloured white and tinted in game — `Assets/_Game/Art/UI/Resources/MenuIcons/Controls.png`
+- Play, Settings, Main Menu and Back menu icons, button plate and ring — drawn for this game (Python/PIL) in the same outline style — `Assets/_Game/Art/UI/Resources/MenuIcons/`
 
 - Service passage environment, night patrol, and flashlight effect — Codex (OpenAI) — https://openai.com/codex/ — built for this game with Unity primitives and the existing Cell art kit — `Assets/_Game/Art/ServicePassage/`, `Assets/_Game/Scenes/Sandbox/Corridor.unity`
 - Cell style frame, modular environment kit, and procedural surfaces and lighting — Codex (OpenAI) — https://openai.com/codex/ — created for this project with Unity primitives and shaders — `Assets/_Game/Art/EnvironmentKit/`, `Assets/_Game/Scenes/Sandbox/Ali.unity`

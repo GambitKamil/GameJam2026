@@ -46,7 +46,7 @@ public static class IconMenu
 
     public static Button Add(RectTransform row, Icon icon, string caption, float unit, UnityAction onClick = null)
     {
-        float size = 96f * unit;
+        float size = 118f * unit;
         var holder = Rect(caption, row);
         holder.sizeDelta = new Vector2(size + 40f * unit, size + 44f * unit);
 
@@ -58,14 +58,14 @@ public static class IconMenu
         plate.sprite = Disc();
         plate.color = Plate;
         var edge = Child(face, "Ring", Ring(), size, Lettering);
-        var glyph = Child(face, "Icon", IconSprite(icon), size * 0.56f, Lettering);
+        var glyph = Child(face, "Icon", IconSprite(icon), size * 0.6f, Lettering);
 
         var label = Rect("Caption", holder).gameObject.AddComponent<Text>();
         label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, 0f);
         label.rectTransform.pivot = new Vector2(0.5f, 0f);
         label.rectTransform.sizeDelta = new Vector2(220f * unit, 36f * unit);
         label.font = Font;
-        label.fontSize = Mathf.RoundToInt(22f * unit);
+        label.fontSize = Mathf.RoundToInt(24f * unit);
         label.alignment = TextAnchor.LowerCenter;
         label.text = caption.ToUpperInvariant();
         label.color = Lettering;
@@ -216,9 +216,17 @@ public static class IconMenu
 
     // ---------------------------------------------------------------- sprites (drawn once, in code)
 
+    // Outline icons drawn at high resolution (Resources/MenuIcons, white, tinted here); the Controls pad is the
+    // team's own icon. The code-drawn glyphs below are only a fallback.
     private static Sprite IconSprite(Icon icon)
     {
         if (icons.TryGetValue(icon, out Sprite s)) return s;
+        s = Resources.Load<Sprite>("MenuIcons/" + icon);
+        if (s != null)
+        {
+            icons[icon] = s;
+            return s;
+        }
         const int n = 128;
         var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
         var px = new Color32[n * n];
@@ -287,8 +295,8 @@ public static class IconMenu
         }
     }
 
-    private static Sprite Disc() => disc != null ? disc : disc = Round(false);
-    private static Sprite Ring() => ring != null ? ring : ring = Round(true);
+    private static Sprite Disc() => disc != null ? disc : disc = Resources.Load<Sprite>("MenuIcons/Disc") ?? Round(false);
+    private static Sprite Ring() => ring != null ? ring : ring = Resources.Load<Sprite>("MenuIcons/Ring") ?? Round(true);
 
     private static Sprite Round(bool hollow)
     {

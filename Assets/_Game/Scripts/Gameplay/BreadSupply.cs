@@ -13,7 +13,13 @@ public sealed class BreadSupply : MonoBehaviour
     [Tooltip("The loaf never runs out: eating or taking a piece leaves it whole.")]
     [SerializeField] private bool endless = true;
     [SerializeField, Min(0.1f)] private float interactionReach = 0.9f;
-    [SerializeField, Min(0.1f)] private float throwSpeed = 8.5f;
+    [Header("Swipe throw")]
+    [Tooltip("Throw speed for the shortest and the longest swipe, m/s.")]
+    [SerializeField] private Vector2 swipeSpeed = new Vector2(4.5f, 11f);
+    [Tooltip("Swipe length (share of the screen height) that throws at full speed.")]
+    [SerializeField, Range(0.1f, 1f)] private float fullSwipe = 0.45f;
+    [Tooltip("Shorter than this (share of the screen height) is not a throw.")]
+    [SerializeField, Range(0.01f, 0.3f)] private float minSwipe = 0.06f;
 
     private const float FloorHeight = 0.075f;
     private const float FlightStep = 1f / 120f;
@@ -32,6 +38,8 @@ public sealed class BreadSupply : MonoBehaviour
     private bool aiming;
     private bool releaseAim;
     private Vector3 lastAimDirection;
+    private Vector2 swipeStart;
+    private float swipeStrength;
 
     public bool IsHoldingPiece { get; private set; }
     public bool ThrowInProgress { get; private set; }
@@ -54,12 +62,14 @@ public sealed class BreadSupply : MonoBehaviour
             return;
         }
 
+        // At the table: a tap on the loaf (or E) breaks off a piece, balls it up and keeps it in the hand.
         if (!IsHoldingPiece && IsNearTable() && HasBread)
             GameInput.OfferUse(loaf);
-        if (GameInput.GetKeyDown(KeyCode.E) && TryEatAtTable())
-            return;
-        if (GameInput.GetKeyDown(KeyCode.Q))
+        if (GameInput.GetKeyDown(KeyCode.E) && !IsHoldingPiece && IsNearTable())
+        {
             TakePieceForThrow();
+            return;
+        }
         if (!IsHoldingPiece || motion.Busy)
         {
             if (aiming)
@@ -67,9 +77,14 @@ public sealed class BreadSupply : MonoBehaviour
             return;
         }
 
+        // Throw with a swipe (finger or mouse), from anywhere: the swipe's direction is the throw's direction,
+        // its length the strength. No aiming guide: it is a feel.
         GameInput.RequestAim();
         if (GameInput.GetMouseButtonDown(0))
+        {
             aiming = true;
+            swipeStart = GameInput.mousePosition;
+        }
         if (!aiming)
             return;
 
@@ -80,23 +95,16 @@ public sealed class BreadSupply : MonoBehaviour
             return;
         }
 
-        Vector3 center = player.transform.position + Vector3.up * 0.48f;
-        var plane = new Plane(Vector3.forward, center);
-        Ray ray = levelCamera.ScreenPointToRay(GameInput.mousePosition);
-        if (plane.Raycast(ray, out float distance))
-        {
-            Vector3 offset = ray.GetPoint(distance) - center;
-            if (offset.sqrMagnitude > 0.000001f)
-                lastAimDirection = offset.normalized;
-        }
-
-        if (lastAimDirection == Vector3.zero)
+        Vector2 swipe = (Vector2)GameInput.mousePosition - swipeStart;
+        float length = swipe.magnitude / Mathf.Max(1f, Screen.height);
+        if (length < minSwipe)
         {
             if (released)
-                EndAim();
+                EndAim();   // a tap is not a throw
             return;
         }
-
+        lastAimDirection = new Vector3(swipe.x, swipe.y, 0f).normalized;
+        swipeStrength = Mathf.Clamp01((length - minSwipe) / Mathf.Max(0.01f, fullSwipe - minSwipe));
         motion.SetAim(lastAimDirection, true);
         releaseAim = released;
     }
@@ -106,13 +114,10 @@ public sealed class BreadSupply : MonoBehaviour
         if (!aiming || lastAimDirection == Vector3.zero)
             return;
 
-        // The hand pose is resolved in CellMotion.LateUpdate before drawing or launching.
-        Vector3 velocity = lastAimDirection * throwSpeed;
-        Vector3 origin = motion.ThrowOrigin(velocity);
+        // The hand pose is resolved in CellMotion.LateUpdate before launching.
+        Vector3 velocity = lastAimDirection * Mathf.Lerp(swipeSpeed.x, swipeSpeed.y, swipeStrength);
         if (releaseAim)
             Launch(velocity);
-        else
-            DrawPreview(origin, velocity);
     }
 
     public bool IsNearTable()
