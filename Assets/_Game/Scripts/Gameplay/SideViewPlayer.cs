@@ -75,7 +75,15 @@ public sealed class SideViewPlayer : MonoBehaviour
     }
 
     internal void EndThrow() => Ballistic = false;
-    internal const float SlideSeconds = 0.75f;
+
+    // Scene scripts: start a slide now, at the current speed (running under a low beam in the city chase).
+    internal void StartSlide()
+    {
+        if (!SlideAllowed || !IsGrounded || Sliding) return;
+        slideTime = SlideSeconds;
+        slideSpeed = body.linearVelocity.x;
+    }
+    internal const float SlideSeconds = 0.9f;
     private float slideTime;
     private float slideSpeed;
     private float stunUntil;
@@ -266,7 +274,7 @@ public sealed class SideViewPlayer : MonoBehaviour
         else if (Sliding)
         {
             // The slide carries the run speed and bleeds it off towards a crouch walk.
-            slideSpeed = Mathf.MoveTowards(slideSpeed, Mathf.Sign(slideSpeed) * walkSpeed * 0.5f, 5.5f * Time.fixedDeltaTime);
+            slideSpeed = Mathf.MoveTowards(slideSpeed, Mathf.Sign(slideSpeed) * walkSpeed * 0.5f, 2.2f * Time.fixedDeltaTime);
             velocity.x = slideSpeed;
         }
         else if (cellMotion == null || !movingAllowed)
@@ -297,13 +305,23 @@ public sealed class SideViewPlayer : MonoBehaviour
         Vector3 foot = body.position + body.rotation * (capsule.center - Vector3.up * (capsule.height * 0.5f));
         const float contactAllowance = 0.025f;
         bool wasGrounded = IsGrounded;
-        float below = wasGrounded ? Mathf.Max(contactAllowance, groundSnapDistance) : contactAllowance;
+        float below = Mathf.Max(contactAllowance, groundSnapDistance);
         RaycastHit hit = default;
-        IsGrounded = velocity.y <= 0.20f && TryGetSupport(foot, 0.10f, below, out hit);
+        if (!TryGetSupport(foot, 0.10f, below, out hit))
+        {
+            IsGrounded = false;
+            return;
+        }
+        // On a slope (stairs as a ramp) the round bottom of the capsule rests a little above the surface under its
+        // lowest point, and walking up it lifts the body: neither is leaving the ground. Flat floors are unchanged.
+        float ny = Mathf.Clamp(hit.normal.y, 0.1f, 1f);
+        float slopeGap = capsule.radius * (1f / ny - 1f);
+        float slopeRise = Mathf.Abs(velocity.x) * Mathf.Sqrt(1f - ny * ny) / ny;
+        float gap = foot.y - hit.point.y - slopeGap;
+        IsGrounded = velocity.y <= 0.20f + slopeRise && (wasGrounded || gap <= contactAllowance);
         if (!IsGrounded)
             return;
 
-        float gap = foot.y - hit.point.y;
         if (wasGrounded && gap > contactAllowance)
         {
             // Let PhysX cover a small downward step before the next contact instead of moving the Transform.

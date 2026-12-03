@@ -224,18 +224,17 @@ public sealed class LadderClimbController : MonoBehaviour
         float phase = Mathf.Repeat(cycle, 1f);
         bridge.ScrubOverride(phase);
 
-        // The left hand moves in the first half-cycle and the right hand in the second.
-        // Keep the supporting hand on its rung while the other follows the authored reach.
-        float leftWeight = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.12f, phase))
-            + Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.29f, 0.38f, phase));
-        float rightWeight = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.50f, 0.60f, phase))
-            + Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.78f, 0.87f, phase));
-        float leftY = lowestRung.position.y + Mathf.Min(lastRung, rung + (phase > 0.22f ? 2 : 0)) * RungSpacing;
-        float rightY = lowestRung.position.y + Mathf.Min(lastRung, rung + (phase > 0.71f ? 3 : 1)) * RungSpacing;
+        // The left hand moves up two rungs in the first half-cycle and the right hand in the second; both
+        // stay on the rails throughout (the clip's own reach drifts to one side), planted on the bones
+        // after the pose, lifting off the rail a little on the way.
+        float leftMove = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.38f, phase));
+        float rightMove = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.50f, 0.87f, phase));
+        float leftY = lowestRung.position.y + Mathf.Lerp(Mathf.Min(lastRung, rung), Mathf.Min(lastRung, rung + 2), leftMove) * RungSpacing;
+        float rightY = lowestRung.position.y + Mathf.Lerp(Mathf.Min(lastRung, rung + 1), Mathf.Min(lastRung, rung + 3), rightMove) * RungSpacing;
         float x = lowestRung.position.x;
-        // Avatar hand goals are at the wrist, slightly in front of the bar the fingers close around.
-        bridge.SetOverrideGrips(new Vector3(x - 0.21f, leftY, depth - 0.08f), leftWeight,
-            new Vector3(x + 0.21f, rightY, depth - 0.08f), rightWeight);
+        float rail = depth - 0.03f;
+        bridge.SetLedgeGrips(new Vector3(x - 0.21f, leftY, rail - 0.09f * Mathf.Sin(leftMove * Mathf.PI)),
+            new Vector3(x + 0.21f, rightY, rail - 0.09f * Mathf.Sin(rightMove * Mathf.PI)), 1f);
     }
 
     private IEnumerator Move(Vector3 from, Vector3 to, float seconds, Vector2? clipRange = null)

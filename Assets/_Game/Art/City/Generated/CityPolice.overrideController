@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!221 &22100000
+AnimatorOverrideController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: CityPolice
+  m_Controller: {fileID: 9100000, guid: 06a74eb486c09bd4b9cef6a5d20b7e5d, type: 2}
+  m_Clips:
+  - m_OriginalClip: {fileID: 1188988059366453824, guid: 9ccb521514ca9f4449336554e318a479, type: 3}
+    m_OverrideClip: {fileID: -203655887218126122, guid: 686d8d9f375c8487f936a174c0e94d41, type: 3}
+  - m_OriginalClip: {fileID: 3812546017969097313, guid: af1935d4af1ac074299665f92de1f4f2, type: 3}
+    m_OverrideClip: {fileID: 0}
+  - m_OriginalClip: {fileID: -8671491853241431311, guid: e867ae99d0b59554e8665f6929664910, type: 3}
+    m_OverrideClip: {fileID: 0}
+  - m_OriginalClip: {fileID: 3376055580483253254, guid: 0998fd7e855e39947bccb28ed3c18410, type: 3}
+    m_OverrideClip: {fileID: 0}
+  - m_OriginalClip: {fileID: 1858423081764366509, guid: 6e01fd29a23b8444992307690801d0d1, type: 3}
+    m_OverrideClip: {fileID: 0}
+  - m_OriginalClip: {fileID: -6731885048210431988, guid: 64fa904a7b7e63a47ae2ea85243036fb, type: 3}
+    m_OverrideClip: {fileID: 0}
+  - m_OriginalClip: {fileID: -6977651218569534278, guid: 03950ca0c7a8cd44999b1abe8888452e, type: 3}
+    m_OverrideClip: {fileID: 0}
+  - m_OriginalClip: {fileID: 1335873404940505444, guid: 514e72ba7292ce746ac492a6f6dfb785, type: 3}
+    m_OverrideClip: {fileID: 0}
+  - m_OriginalClip: {fileID: -7944590805637138745, guid: e632f66ccd4efc14d81c66d84273fbbc, type: 3}
+    m_OverrideClip: {fileID: 0}
+  - m_OriginalClip: {fileID: -6185155371445809522, guid: b2b433e9449727346bd11c4f2d64919b, type: 3}
+    m_OverrideClip: {fileID: 0}

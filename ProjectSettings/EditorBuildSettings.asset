@@ -20,5 +20,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Game/Scenes/Levels/Kitchen_Ventilation.unity
     guid: 263d4212b986b4bb9bb89d96df3b1084
+  - enabled: 1
+    path: Assets/_Game/Scenes/Levels/City.unity
+    guid: 46d5f8841b38d400f88db678edce2c2b
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

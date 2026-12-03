@@ -266,6 +266,7 @@ MonoBehaviour:
   - Corridor
   - Kitchen
   - Kitchen_Ventilation
+  - City
   sceneTransitionDelay: 0.2
 --- !u!114 &782625833
 MonoBehaviour:

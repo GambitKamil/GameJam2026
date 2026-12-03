@@ -59,6 +59,9 @@ public sealed class PhoneLook : MonoBehaviour
     {
         if (!PhoneView.Active || mode != LoadSceneMode.Single || FindFirstObjectByType<PhoneLook>() != null)
             return;
+        // The night city has its own look (deep fog, lit windows, searchlights): the overcast haze stays out.
+        if (FindFirstObjectByType<CityLook>() != null)
+            return;
         var go = new GameObject("Phone Look");
         SceneManager.MoveGameObjectToScene(go, scene);
         go.AddComponent<PhoneLook>();

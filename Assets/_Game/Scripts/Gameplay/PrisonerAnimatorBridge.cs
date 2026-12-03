@@ -16,6 +16,9 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     static readonly int RunId = Animator.StringToHash("Run");
     static readonly int RunMulId = Animator.StringToHash("RunMul");
     static readonly int GroundedId = Animator.StringToHash("Grounded");
+    static readonly int LongFallId = Animator.StringToHash("LongFall");
+    // Height fallen (from the top of the flight) that makes the landing the deep mocap squat.
+    private const float LongFallHeight = 2.4f;
     static readonly int ClimbUpId = Animator.StringToHash("ClimbUp");
     static readonly int ClimbOntoId = Animator.StringToHash("ClimbOnto");
     static readonly int JumpLandId = Animator.StringToHash("Jump_Land");
@@ -23,6 +26,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     static readonly int IdleId = Animator.StringToHash("Idle");
     static readonly int RunJumpLandId = Animator.StringToHash("Run_Jump_Land");
     static readonly int RunLoopId = Animator.StringToHash("Run_Loop");
+    static readonly int HardLandId = Animator.StringToHash("Hard_Land");
 
     // Longer steps (PhoneView.Stride): the legs swing wider from the standing pose and the gait clips play
     // slower by the same factor, so each step covers more ground and the feet still do not slide.
@@ -53,6 +57,11 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     [SerializeField, Min(0.1f)] private float sneakClipSpeed = 0.6f;
     [Tooltip("Ground speed of the Run_Loop clip in m/s at scale 1.")]
     [SerializeField, Min(0.1f)] private float runClipSpeed = 2.6f;
+    private const float MocapRunClipSpeed = 3.6f;
+    private bool mocapRun;
+    private float flightTop, landedFor;
+    private bool longFall;
+    private bool runningNow;
     [SerializeField, Range(0.05f, 1f)] private float minimumPlaybackRate = 0.25f;
     [SerializeField, Min(90f)] private float turnDegreesPerSecond = 900f;
     [SerializeField, Range(0.02f, 0.4f)] private float actionBlend = 0.12f;
@@ -152,6 +161,31 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         anchorHips = on;
         hipsAnchor = localPoint;
     }
+
+    // Puts the model's origin at a world point (facing +1 = +X) while an override plays: for clips whose
+    // whole travel is baked into the pose (the mocap ledge climb), so the body moves where the clip moves it.
+    public void SetOverrideWorld(Vector3 point, int facing)
+    {
+        overrideWorld = point;
+        overrideWorldYaw = facing >= 0 ? 90f : 270f;
+        overrideWorldOn = true;
+    }
+
+    // Back to the normal placement (under the player, or the override's own offset).
+    public void ClearOverrideWorld() => overrideWorldOn = false;
+
+    public Vector3 HipsPosition
+    {
+        get
+        {
+            if (hipsBone == null) hipsBone = animator.GetBoneTransform(HumanBodyBones.Hips);
+            return hipsBone != null ? hipsBone.position : transform.position;
+        }
+    }
+
+    private bool overrideWorldOn;
+    private Vector3 overrideWorld;
+    private float overrideWorldYaw;
 
     // Cross-fades into a state and holds it. loop: restart the clip when it ends (for one-shot clips).
     // startAt: normalized time the target state starts from (scrubbed states keep their blend this way).
@@ -255,6 +289,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (!overridden)
             return;
         overridden = false;
+        overrideWorldOn = false;
         anchorHips = false;
         clampFeet = false;
         pinFeet = false;
@@ -368,6 +403,16 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         modelScale *= PhoneView.HeroScaleNow;
         transform.localScale = Vector3.one * modelScale;
         baseLocalPosition = transform.localPosition;
+        // Motion-capture run (Mixamo, set up by PrisonerMocapSetup): its own stride, paced a little brisker than
+        // its foot speed so the legs keep a lively cadence at the hero's run speed.
+        if (animator.runtimeAnimatorController != null)
+            foreach (AnimationClip clip in animator.runtimeAnimatorController.animationClips)
+                if (clip != null && clip.name == "Mx_Running")
+                {
+                    mocapRun = true;
+                    runClipSpeed = MocapRunClipSpeed;
+                    break;
+                }
 
         Transform rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
         Transform leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
@@ -420,7 +465,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         if (!inAction && heldState == null && !animator.IsInTransition(0))
         {
             int state = animator.GetCurrentAnimatorStateInfo(0).shortNameHash;
-            gait = strideRestReady && (state == WalkId || state == RunLoopId) && player != null && !player.Crouching;
+            gait = strideRestReady && (state == WalkId || (state == RunLoopId && !mocapRun)) && player != null && !player.Crouching;
             // The swing is widened around the plain standing pose (the bind pose has the arms out in a T).
             if (!strideRestReady && state == IdleId && groundSpeed < 0.05f)
             {
@@ -473,17 +518,41 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
         animator.SetFloat(SpeedId, busy ? 0f : vx);
         float walkRate = vx / (walkClipSpeed * modelScale * stride);
         animator.SetFloat(WalkMulId, doorwayWalking ? walkRate : Mathf.Max(minimumPlaybackRate, walkRate));
-        animator.SetFloat(SneakMulId, Mathf.Max(minimumPlaybackRate, vx / (sneakClipSpeed * modelScale)));
+        // Sliding under something at a run: hold the crouch low and nearly still instead of scurrying.
+        bool sliding = player != null && player.Sliding;
+        animator.SetFloat(SneakMulId, sliding ? 0.25f : Mathf.Max(minimumPlaybackRate, vx / (sneakClipSpeed * modelScale)));
         animator.SetBool(CrouchId, !busy && player != null && player.Crouching);
-        bool running = !busy && player != null && player.Running && vx > player.WalkSpeed * 1.1f;
+        // Hysteresis: a landing out of a run brakes him for a moment; that dip must not drop the run to a walk.
+        bool running = !busy && player != null && player.Running && vx > player.WalkSpeed * (runningNow ? 0.6f : 1.1f);
+        runningNow = running;
         animator.SetBool(RunId, running);
-        animator.SetFloat(RunMulId, Mathf.Max(minimumPlaybackRate, vx / (runClipSpeed * modelScale * stride)));
+        animator.SetFloat(RunMulId, Mathf.Max(minimumPlaybackRate, vx / (runClipSpeed * modelScale * (mocapRun ? 1f : stride))));
         // While a script owns the pose, keep Grounded false so Jump_Air (it has a Grounded exit) is not left early.
         bool supported = player == null || player.IsGrounded;
         airTime = supported ? 0f : airTime + Time.deltaTime;
         bool takingOff = body != null && body.linearVelocity.y > 1f;
         bool groundedForAnimator = supported || (airTime < AirborneDelay && !takingOff);
-        animator.SetBool(GroundedId, !overridden && (busy || player == null || groundedForAnimator));
+        // A script holding him in plain Idle or Walk (watching the TV, a held stance) is standing: Grounded
+        // false there would send the controller's own Idle/Walk -> Jump_Air transition off mid-scene.
+        bool heldStanding = overridden && (overrideState == "Idle" || overrideState == "Walk");
+        animator.SetBool(GroundedId, heldStanding || (!overridden && (busy || player == null || groundedForAnimator)));
+        if (mocapRun)
+        {
+            float y = transform.position.y;
+            if (supported)
+            {
+                landedFor += Time.deltaTime;
+                if (landedFor > 0.3f) longFall = false;   // held briefly so the landing transition still sees it
+                flightTop = y;
+            }
+            else
+            {
+                landedFor = 0f;
+                flightTop = Mathf.Max(flightTop, y);
+                longFall = flightTop - y > LongFallHeight;
+            }
+            animator.SetBool(LongFallId, longFall && !overridden && !busy);
+        }
 
         if (staged)
             return;
@@ -585,7 +654,10 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             return;
         AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
         int state = info.shortNameHash;
-        bool landing = (state == JumpLandId || state == RunJumpLandId) && info.normalizedTime > 0.12f;
+        // The mocap landings absorb the impact in their first third (knees give, body drops): let that play.
+        float absorbed = mocapRun ? 0.28f : 0.12f;
+        bool landing = ((state == JumpLandId || state == RunJumpLandId) && info.normalizedTime > absorbed)
+            || (state == HardLandId && info.normalizedTime > 0.35f);
         if (landing || state == IdleId)
             animator.CrossFadeInFixedTime(LocomotionState(), 0.12f);
     }
@@ -600,7 +672,7 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
             return moving && Has("SneakWalk") ? "SneakWalk" : "CrouchIdle";
         if (!moving)
             return "Idle";
-        return player != null && player.Running && groundSpeed > player.WalkSpeed * 1.1f && Has("Run_Loop") ? "Run_Loop" : "Walk";
+        return runningNow && Has("Run_Loop") ? "Run_Loop" : "Walk";
     }
 
     private void StartGesture(CellAnimationLibrary.Motion gesture, float seconds)
@@ -800,6 +872,11 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
 
     private void ApplyOverridePose()
     {
+        if (overrideWorldOn)
+        {
+            transform.SetPositionAndRotation(overrideWorld, Quaternion.Euler(0f, overrideWorldYaw, 0f));
+            return;
+        }
         transform.SetLocalPositionAndRotation(overrideOffset, overrideRotation);
         if (clampFeet)
         {
@@ -876,7 +953,8 @@ public sealed class PrisonerAnimatorBridge : MonoBehaviour
     {
         ClimbUpId, ClimbOntoId, Animator.StringToHash("Jump_Air"), Animator.StringToHash("Run_Jump_Air"),
         Animator.StringToHash("Jump_Land"), Animator.StringToHash("Jump_Start"), Animator.StringToHash("Run_Jump_Start"),
-        Animator.StringToHash("Run_Jump_Land"),
+        Animator.StringToHash("Run_Jump_Land"), Animator.StringToHash("Run_Jump_Fall"), Animator.StringToHash("Fall_Air"),
+        Animator.StringToHash("Hard_Land"),
     };
     private Transform leftFoot, rightFoot;
     private float restAnkle = -1f;

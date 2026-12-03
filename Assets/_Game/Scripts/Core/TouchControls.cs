@@ -4,8 +4,8 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 // Phone controls by gesture, with almost nothing drawn on the screen:
-//   hold the left / right half of the screen  -> walk that way; slide the finger back to turn round
-//                                                (double-tap and hold = run)
+//   hold the left / right half of the screen  -> walk that way; slide the finger back past its start to turn round
+//   ...and slide the held finger further that way -> run (ease it back -> walk again; double-tap and hold also runs)
 //   swipe up                                  -> jump (stand up first if crouched)
 //   swipe down                                -> crouch (stays crouched until a swipe up)
 //   tap the thing itself (door, bread, crate)  -> use it (E), if it is within reach; a tap never walks
@@ -26,6 +26,8 @@ public sealed class TouchControls : MonoBehaviour
     private const float DoubleTapSeconds = 0.32f;
     private const float TapSeconds = 0.28f;
     private const float SwipeSeconds = 0.45f;
+    private const float RunPull = 0.07f;       // screen-width share the held finger is slid in its direction to run
+    private const float WalkPull = 0.045f;     // ...and eased back under to walk again
     private const float UseHoldSeconds = 0.35f;
     private const float EdgeBand = 0.14f;      // screen-width share that still walks while aiming
     private const float HitSlack = 1.2f;
@@ -40,7 +42,8 @@ public sealed class TouchControls : MonoBehaviour
     private static readonly bool[] held = new bool[PadCount];
     private static readonly bool[] pressed = new bool[PadCount];
     private static readonly bool[] released = new bool[PadCount];
-    private static bool running;
+    private static bool running;       // double-tap and hold
+    private static bool pulledToRun;   // a walking finger slid far enough in its direction
 
     public static bool Visible => instance != null && instance.shown;
     public static bool OwnsPointer => Visible;
@@ -62,10 +65,11 @@ public sealed class TouchControls : MonoBehaviour
         public int vertical;     // Swipe while swimming: -1 down, +1 up
         public Vector2 start;
         public float startTime;
-        public float peak;       // Move: furthest x reached in the current direction
         public Vector2 flickFrom;
         public float flickTime;
         public float travel;     // furthest distance from the start, pixels
+        public float anchor;     // Move: x the pull to run is measured from (the touch point, or where it turned)
+        public bool pulled;      // Move: slid far enough to run
     }
 
     private sealed class Button
@@ -121,7 +125,7 @@ public sealed class TouchControls : MonoBehaviour
     {
         if (!Visible) return false;
         if (key == KeyCode.LeftShift || key == KeyCode.RightShift)
-            return running && (held[(int)Pad.Left] || held[(int)Pad.Right]);
+            return (running || pulledToRun) && (held[(int)Pad.Left] || held[(int)Pad.Right]);
         return TryPad(key, out Pad pad) && held[(int)pad];
     }
 
@@ -299,7 +303,7 @@ public sealed class TouchControls : MonoBehaviour
                     else Tap(position);
                     continue;
                 }
-                f = new Finger { start = position, startTime = now, peak = position.x, flickFrom = position, flickTime = now };
+                f = new Finger { start = position, startTime = now, anchor = position.x, flickFrom = position, flickTime = now };
                 fingers[id] = f;
                 if (hit != null)
                 {
@@ -347,18 +351,21 @@ public sealed class TouchControls : MonoBehaviour
             if (f.kind != Kind.Move)
                 continue;
 
-            // Slide the held finger the other way to turn round, without lifting it: the direction follows
-            // the last few percent of travel, wherever on the screen the finger is.
-            if (f.side > 0)
+            // Like a small joystick around where the finger went down: a little way to the side walks, further
+            // runs, easing back walks again, and sliding back past the start turns him round (and walks that
+            // way). Past the run point the start point is dragged along, so turning back is never a long slide.
+            float pull = (position.x - f.anchor) * f.side;
+            float pullCap = Screen.width * (RunPull + 0.02f);
+            if (pull > pullCap) { f.anchor = position.x - pullCap * f.side; pull = pullCap; }
+            if (pull < -turnDistance)
             {
-                f.peak = Mathf.Max(f.peak, position.x);
-                if (position.x < f.peak - turnDistance) { f.side = -1; f.peak = position.x; }
+                f.side = -f.side;
+                f.anchor = position.x;
+                f.pulled = false;
+                pull = 0f;
             }
-            else
-            {
-                f.peak = Mathf.Min(f.peak, position.x);
-                if (position.x > f.peak + turnDistance) { f.side = 1; f.peak = position.x; }
-            }
+            if (!f.pulled && pull > Screen.width * RunPull) { f.pulled = true; LastGesture = $"pulled to run at {Time.frameCount}"; }
+            else if (f.pulled && pull < Screen.width * WalkPull) f.pulled = false;
 
             // A flick up or down, measured over the last moment only, so it also works mid-walk.
             if (now - f.flickTime > SwipeSeconds)
@@ -466,10 +473,16 @@ public sealed class TouchControls : MonoBehaviour
     {
         ShowRipple(screen);
         bool hit = OverOffer(screen);
+        if (hit) { LastUseTarget = lastOverTarget; LastUseFrame = Time.frameCount; }
         LastGesture = $"tap {screen.x:F0},{screen.y:F0} {(hit ? "use" : "nothing")} at {Time.frameCount}";
         if (hit)
             pulse.Add(Pad.Use);
     }
+
+    // The thing the last "use" tap landed on (several tappable things side by side, like a panel of switches).
+    public static Transform LastUseTarget { get; private set; }
+    public static int LastUseFrame { get; private set; } = -1;
+    private Transform lastOverTarget;
 
     private bool OverOffer(Vector2 screen)
     {
@@ -483,7 +496,22 @@ public sealed class TouchControls : MonoBehaviour
             Rect rect = o.target != null ? ScreenRect(o.target) : ScreenRect(o.point, o.radius);
             if (rect.width <= 0f) continue;
             rect.xMin -= pad; rect.yMin -= pad; rect.xMax += pad; rect.yMax += pad;
-            if (rect.Contains(screen)) return true;
+            if (rect.Contains(screen))
+            {
+                // Pick the offer whose centre is nearest the finger.
+                Transform best = o.target;
+                float bestDistance = (rect.center - screen).sqrMagnitude;
+                foreach (Offer other in offers)
+                {
+                    if (other.target == null || other.target == o.target) continue;
+                    Rect r2 = ScreenRect(other.target);
+                    if (r2.width <= 0f) continue;
+                    float d2 = (r2.center - screen).sqrMagnitude;
+                    if (d2 < bestDistance) { bestDistance = d2; best = other.target; }
+                }
+                lastOverTarget = best;
+                return true;
+            }
         }
         return false;
     }
@@ -532,8 +560,10 @@ public sealed class TouchControls : MonoBehaviour
     private void Resolve(bool swimming)
     {
         System.Array.Clear(resolved, 0, PadCount);
+        pulledToRun = false;
         foreach (Finger f in fingers.Values)
         {
+            if (f.kind == Kind.Move && f.pulled) pulledToRun = true;
             switch (f.kind)
             {
                 case Kind.Button: resolved[(int)f.pad] = true; break;
@@ -590,6 +620,7 @@ public sealed class TouchControls : MonoBehaviour
         pointerFinger = NoFinger;
         PointerDown = PointerHeld = PointerUp = false;
         running = false;
+        pulledToRun = false;
         crouchLatched = false;
         for (int i = 0; i < PadCount; i++)
             held[i] = pressed[i] = released[i] = false;
@@ -707,7 +738,7 @@ public sealed class TouchControls : MonoBehaviour
         hint.alignment = TextAnchor.MiddleCenter;
         hint.color = Color.clear;
         hint.raycastTarget = false;
-        hint.text = "Hold left or right to walk     Swipe up to jump     Swipe down to crouch     Tap a thing to use it     Touch the top for pause";
+        hint.text = "Hold left or right to walk, slide further to run     Swipe up to jump     Swipe down to crouch     Tap a thing to use it     Touch the top for pause";
     }
 
     private void Add(Pad pad, Vector2 anchor, Vector2 position, float size, Sprite disc, Sprite ring, Font font, string label)

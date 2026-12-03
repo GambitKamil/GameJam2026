@@ -23,6 +23,8 @@ public sealed class CellGuardController : MonoBehaviour
     [Tooltip("Ground speed of the Walk clip in m/s at scale 1 (as GuardAnimatorBridge).")]
     [SerializeField, Min(0.1f)] private float walkClipSpeed = 1.4f;
     [SerializeField, Min(0.1f)] private float turnSeconds = 0.75f;
+    [Tooltip("Ground speed of the Run clip in m/s at scale 1 (as GuardAnimatorBridge).")]
+    [SerializeField, Min(0.1f)] private float runClipSpeed = 4.2f;
     [SerializeField, Min(0.1f)] private float stepLength = 0.72f;
 
     [Header("Torch")]
@@ -53,6 +55,8 @@ public sealed class CellGuardController : MonoBehaviour
     public bool Turning { get; private set; }
     public bool Walking { get; private set; }
     public bool KnockedOut => knockedOut;
+    // Chasing: fast moves play the Run clip instead of a hurried walk.
+    public bool Run { get; set; }
     public Animator Model => model;
     public Light Torch => torch;
     public Renderer TorchHaze => torchHaze;
@@ -123,6 +127,22 @@ public sealed class CellGuardController : MonoBehaviour
         }
         speedNow = 0f;
         Walking = false;
+    }
+
+    // One frame of a pursuit driven from outside (the city chase): move towards x at this speed, facing it.
+    public void Step(float x, float speed)
+    {
+        if (knockedOut || Turning) return;
+        float dt = Time.deltaTime;
+        Vector3 p = transform.position;
+        float next = Mathf.MoveTowards(p.x, x, Mathf.Max(0f, speed) * dt);
+        float moved = Mathf.Abs(next - p.x);
+        Walking = moved > 1e-4f;
+        speedNow = dt > 0f ? moved / dt : 0f;
+        p.x = next;
+        p.z = Mathf.MoveTowards(p.z, laneZ, dt * 0.6f);
+        transform.position = p;
+        Footsteps(moved);
     }
 
     // Walk along any path at the ground (the doorway), keeping the body facing the way he goes.
@@ -233,11 +253,14 @@ public sealed class CellGuardController : MonoBehaviour
         if (knockedOut || model == null || !model.enabled)
             return;
         bool stepping = Walking || Turning;
-        string wanted = lockState ?? (stepping ? "Walk" : "Idle");
+        bool running = Run && Walking && speedNow > 2.2f;
+        string wanted = lockState ?? (running ? "Run" : stepping ? "Walk" : "Idle");
         if (wanted != animState)
             PlayState(wanted, 0.25f);
         float scale = Mathf.Max(0.01f, transform.lossyScale.y);
-        model.speed = stepping && lockState == null ? Mathf.Clamp(speedNow / (walkClipSpeed * scale), 0.4f, 1.4f) : 1f;
+        model.speed = lockState != null || !stepping ? 1f
+            : running ? Mathf.Clamp(speedNow / (runClipSpeed * scale), 0.6f, 1.5f)
+            : Mathf.Clamp(speedNow / (walkClipSpeed * scale), 0.4f, 1.4f);
     }
 
     private void LateUpdate()
