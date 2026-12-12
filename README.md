@@ -60,14 +60,15 @@
 
 ### Сцены и маршрут
 
-| Порядок | Имя сцены | Прогресс |
+| Порядок | Сцена в Build Settings | Этап |
 |---|---|---|
-| 0 | `Main` | меню и вступление |
-| 1 | `Cell` | `1/3 Cell` |
-| 2 | `Corridor` | `2/3 Corridor` |
-| 3 | `Kitchen` | `3/3 Kitchen` |
+| 0 | `Main` | Меню |
+| 1 | `Levels/Cell` | 1 из 4 |
+| 2 | `Sandbox/Corridor` | 2 из 4 |
+| 3 | `Levels/Kitchen` | 3 из 4 |
+| 4 | `Levels/Kitchen_Ventilation` | 4 из 4 |
 
-После `Kitchen` сцена не меняется: `GameManager` переводит игру в состояние `Finished`, а UI показывает `To be continued`.
+`StartGame()` сразу завершает `Intro`. В этой версии нет вступительного ролика. После подъёма лифта `SceneTransition` передаёт управление `GameManager`, который переводит игру в `Finished`. Кнопка Start Again запускает `Cell`, Main Menu возвращает в `Main`. Счётчик этапов и автоматические подписи скрыты. Справка по клавиатуре открывается по Tab.
 
 ### API систем
 
@@ -76,8 +77,9 @@
 - Обе роли могут вызывать на `AudioManager.Instance` методы `Play("sound_id")`, `Stop("sound_id")` (музыка и зацикленные эффекты), `SetMusicVolume(float)`, `SetSfxVolume(float)`, `SetMuted(bool)`. Имена звуков доступны как константы `AudioIds`.
 - События `GameManager`: `StateChanged`, `ProgressChanged`, `LevelCompleted`, `PlayerDetected`, `SceneLoadStarted`, `SceneReady`, `FadeChanged`. `SceneReady` означает, что новая сцена загружена. Управление возвращается при переходе в `Playing`.
 - Если на входе есть анимация, Камиль добавляет `LevelEntrance` на активный объект сцены и вызывает `CompleteEntrance()` событием в конце анимации. Без компонента ввод возвращается после затемнения. Завершение уровня и обнаружение принимаются один раз за переход.
-- Шукри добавляет готовые `Cell`, `Corridor` и `Kitchen` в Build Settings. При подключении UI Али отключает `Show Temporary Interface` у `RouteOverlay` в `Main`. Затемнение продолжает работать отдельно.
-- Пауза задаёт `Time.timeScale = 0`; циклы повара и шефа должны использовать масштабируемое время (`Time.deltaTime`, `WaitForSeconds`).
+- Сцены подключает Шукри. Для полной проверки запускайте игру из `Main`. Проверка отдельной сцены без менеджеров не охватывает вход, выход и сохранение настроек.
+- При паузе `Time.timeScale = 0`, звук мира приостанавливается. `LevelSoundscape` приглушает музыку, `MenuMedia` обслуживает меню. На финальном затемнении лифта повторный переход и пауза заблокированы.
+- Для новых эффектов используйте `PrisonSfx` или `AudioManager`. В `Kitchen` и `Kitchen_Ventilation` для отдельных источников с собственной огибающей `SceneEffectGain` применяет уровень эффектов. Проверяйте, что уровень не учитывается дважды.
 
 ### Имена звуков
 
