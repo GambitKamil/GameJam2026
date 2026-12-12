@@ -7,21 +7,22 @@ using UnityEngine.SceneManagement;
 // pale glint so it can still be found on the wall. Against the grey, wood and the things the prisoner
 // pushes read in warm natural colours: pine and honey crates, yellow-painted carts.
 // The computer build keeps the original look; nothing in the scenes or the shared profile changes.
+[DefaultExecutionOrder(310)]
 public sealed class PhoneLook : MonoBehaviour
 {
     private const float Exposure = 0.6f;         // shared profile: 0.8
     private const float Temperature = -2f;       // shared profile: -4
-    private const float Saturation = -22f;       // shared profile: -10
-    private const float Contrast = 4f;           // shared profile: 12
+    private const float Saturation = -16f;       // shared profile: -10
+    private const float Contrast = 8f;           // shared profile: 12
     // Trackballs (r, g, b tint around 1, w offset): shadows lifted into a milky grey, neutral whites.
     private static readonly Vector4 Lift = new Vector4(1f, 1f, 1.02f, 0.05f);
     private static readonly Vector4 Gamma = new Vector4(1f, 1f, 1.01f, 0.03f);
     private static readonly Vector4 Gain = new Vector4(1f, 1f, 1f, 0f);
 
     // The haze: light overcast grey, starting just in front of the hero's lane.
-    private static readonly Color HazeColor = new Color(0.6f, 0.62f, 0.63f);
-    private const float HazeStart = -2.5f;       // metres from the hero's lane (negative: in front of it)
-    private const float HazeEnd = 9f;
+    private static readonly Color HazeColor = new Color(0.46f, 0.52f, 0.58f);
+    private const float HazeStart = -1.6f;       // metres from the hero's lane (negative: in front of it)
+    private const float HazeEnd = 10f;
 
     private static readonly Color GlintColor = new Color(1f, 0.9f, 0.72f);
 
@@ -44,6 +45,8 @@ public sealed class PhoneLook : MonoBehaviour
     private static readonly string[] Hidden = { "Yard ground" };
     private static readonly string[] Lifted = { "Sky haze" };
 
+    private PostProcessProfile phoneProfile;
+    private readonly System.Collections.Generic.List<Material> phoneMaterials = new();
     private Transform key;
     private Light glint;
 
@@ -66,12 +69,30 @@ public sealed class PhoneLook : MonoBehaviour
 
     private void Start()
     {
+        if (gameObject.scene.name == GameManager.MainScene)
+            return;
         AddGrade();
         AddHaze();
         Recolor();
         CellEscape cell = FindFirstObjectByType<CellEscape>();
         if (cell != null && cell.Key != null)
             AddGlint(cell.Key);
+
+        // The deeper phone view puts the inlet behind a thick layer of underwater fog.
+        // Light the rim locally from the indicator, leaving the rest of the tunnel dark.
+        var inlet = FindFirstObjectByType<WaterInletValve>();
+        if (inlet != null)
+        {
+            var lamp = new GameObject("Inlet rim light").AddComponent<Light>();
+            lamp.transform.SetParent(transform, false);
+            lamp.transform.position = inlet.transform.position + new Vector3(-0.82f, 0.39f, -1.11f);
+            lamp.color = GlintColor;
+            lamp.type = LightType.Point;
+            lamp.range = 3.6f;
+            lamp.intensity = 6.5f;
+            lamp.shadows = LightShadows.None;
+            lamp.renderMode = LightRenderMode.ForcePixel;
+        }
     }
 
     private void AddGrade()
@@ -85,6 +106,7 @@ public sealed class PhoneLook : MonoBehaviour
             return;
 
         var profile = ScriptableObject.CreateInstance<PostProcessProfile>();
+        phoneProfile = profile;
         profile.hideFlags = HideFlags.DontSave;
         var grade = profile.AddSettings<ColorGrading>();
         grade.enabled.Override(true);
@@ -118,7 +140,7 @@ public sealed class PhoneLook : MonoBehaviour
         RenderSettings.fogEndDistance = lane + HazeEnd;
     }
 
-    private static void Recolor()
+    private void Recolor()
     {
         var copies = new System.Collections.Generic.Dictionary<Material, Material>();
         foreach (Renderer part in FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -145,6 +167,7 @@ public sealed class PhoneLook : MonoBehaviour
                         if (source.name != name)
                             continue;
                         copy = new Material(source) { name = source.name + " (phone)", color = color };
+                        phoneMaterials.Add(copy);
                         break;
                     }
                     copies[source] = copy;
@@ -157,6 +180,17 @@ public sealed class PhoneLook : MonoBehaviour
             if (changed)
                 part.sharedMaterials = mats;
         }
+    }
+
+    private void OnDestroy()
+    {
+        foreach (Material material in phoneMaterials)
+            Destroy(material);
+        if (phoneProfile == null)
+            return;
+        foreach (var setting in phoneProfile.settings)
+            Destroy(setting);
+        Destroy(phoneProfile);
     }
 
     private static int LowestLayer(int mask)
@@ -182,6 +216,16 @@ public sealed class PhoneLook : MonoBehaviour
 
     private void LateUpdate()
     {
+        // ZoneAtmosphere rewrites both distances at order 300. Compensate for
+        // the phone camera's three extra metres only while submerged.
+        var zone = ZoneAtmosphere.Instance;
+        if (zone != null && zone.isActiveAndEnabled && zone.SewerBlend > 0.001f && zone.UnderwaterBlend > 0f)
+        {
+            float offset = 3f * zone.SewerBlend * zone.UnderwaterBlend;
+            RenderSettings.fogStartDistance += offset;
+            RenderSettings.fogEndDistance += offset;
+        }
+
         if (glint == null)
             return;
         bool show = key != null && key.gameObject.activeInHierarchy;
