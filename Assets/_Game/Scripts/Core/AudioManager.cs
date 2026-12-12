@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public static class AudioIds
 {
@@ -63,6 +64,9 @@ public sealed class AudioManager : MonoBehaviour
     private AudioSource musicSource;
     private AudioSource sfxSource;
     private string currentMusicId;
+    private float listenerVolume;
+    private bool listenerPaused;
+    private GameManager game;
 
     private void Awake()
     {
@@ -76,14 +80,55 @@ public sealed class AudioManager : MonoBehaviour
         DontDestroyOnLoad(gameObject);
         BuildCueLookup();
         CreateSources();
+        listenerVolume = AudioListener.volume;
+        listenerPaused = AudioListener.pause;
         LoadPreferences();
         ApplyVolumes();
+    }
+
+    private void Start()
+    {
+        game = GameManager.Instance;
+        if (game != null)
+        {
+            game.StateChanged += OnStateChanged;
+            OnStateChanged(game.State);
+        }
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        SceneEffectGain.Bind(SceneManager.GetActiveScene(), this);
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (mode == LoadSceneMode.Single)
+            AudioListener.pause = listenerPaused;
+        SceneEffectGain.Bind(scene, this);
+    }
+
+    private void OnStateChanged(GameState state)
+    {
+        // MenuMedia opts out of listener pause. Keep the world still under the ending,
+        // and through a load requested from pause until the previous scene is gone.
+        if (state == GameState.Paused || state == GameState.Finished)
+        {
+            // LevelSoundscape keeps its own music duck on pause, but stops at the end.
+            var music = FindFirstObjectByType<LevelSoundscape>();
+            if (music != null && music.TryGetComponent(out AudioSource bed))
+                bed.ignoreListenerPause = state == GameState.Paused;
+        }
+        if (state != GameState.Transitioning)
+            AudioListener.pause = listenerPaused || state == GameState.Paused || state == GameState.Finished;
     }
 
     private void OnDestroy()
     {
         if (Instance == this)
         {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            if (game != null)
+                game.StateChanged -= OnStateChanged;
+            AudioListener.pause = listenerPaused;
+            AudioListener.volume = listenerVolume;
             Instance = null;
         }
     }
@@ -259,6 +304,7 @@ public sealed class AudioManager : MonoBehaviour
 
     private void ApplyVolumes()
     {
+        AudioListener.volume = IsMuted ? 0f : listenerVolume;
         if (musicSource != null)
         {
             float cueVolume = 1f;
