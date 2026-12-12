@@ -97,6 +97,7 @@ public sealed class TouchControls : MonoBehaviour
     private SideViewPlayer player;
     private Camera view;
     private bool crouchLatched;
+    private int pausedCrouchScene = -1;
     private float pauseShownUntil = -1f;
     private Image[] ripples;
     private float[] rippleAge;
@@ -189,10 +190,19 @@ public sealed class TouchControls : MonoBehaviour
         bool wanted = (Application.isMobilePlatform || ForceOnDesktop) && InGameplay();
         if (wanted != shown)
         {
+            // Pause ends live presses, but the crouch toggle belongs to this level.
+            int scene = SceneManager.GetActiveScene().handle;
+            if (!wanted)
+                pausedCrouchScene = crouchLatched && GameManager.Instance?.State == GameState.Paused ? scene : -1;
+            ClearAll();
+            if (wanted)
+            {
+                crouchLatched = pausedCrouchScene == scene;
+                pausedCrouchScene = -1;
+                ScanScene();
+            }
             shown = wanted;
             canvas.enabled = wanted;
-            ClearAll();
-            // No gesture caption over the game: the gestures are shown in the menu's Controls page.
         }
         if (!shown)
             return;
@@ -208,6 +218,12 @@ public sealed class TouchControls : MonoBehaviour
         // The screen stays clean while playing: the pause button only comes up after a touch at the top.
         SetVisible(Pad.Pause, Time.unscaledTime < pauseShownUntil || HeldBy(Pad.Pause));
         SetVisible(Pad.Restart, false);
+
+        // A moving grip can offer a new point every frame, even without any taps.
+        int frame = Time.frameCount;
+        for (int i = offers.Count - 1; i >= 0; i--)
+            if (frame - offers[i].frame > 2 || (offers[i].target == null && offers[i].radius <= 0f))
+                offers.RemoveAt(i);
 
         ReadTouches();
         Track(swimming);
@@ -475,8 +491,6 @@ public sealed class TouchControls : MonoBehaviour
     {
         if (view == null || !view.isActiveAndEnabled) view = Camera.main;
         if (view == null) return false;
-        int frame = Time.frameCount;
-        offers.RemoveAll(o => frame - o.frame > 2 || (o.target == null && o.radius <= 0f));
         float pad = Screen.height * 0.05f;
         foreach (Offer o in offers)
         {
@@ -587,6 +601,11 @@ public sealed class TouchControls : MonoBehaviour
         scripted.Clear();
         pulse.Clear();
         injected.Clear();
+        offers.Clear();
+        lastSideRelease[0] = lastSideRelease[1] = -10f;
+        pauseShownUntil = -1f;
+        foreach (Image ripple in ripples)
+            ripple.enabled = false;
         pointerFinger = NoFinger;
         PointerDown = PointerHeld = PointerUp = false;
         running = false;
