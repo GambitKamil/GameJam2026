@@ -42,13 +42,39 @@ public sealed class GameManager : MonoBehaviour
     public GameState State { get; private set; } = GameState.Menu;
     public int CurrentLevelIndex { get; private set; } = -1;
     public int LevelCount => levelSceneNames.Length;
-    public bool IsInputEnabled => State == GameState.Playing;
+    public bool IsInputEnabled => State == GameState.Playing && Time.time >= fallingUntil && !LeavingShaft;
     public bool IsRouteAvailable => LevelCount > 0 && Array.TrueForAll(levelSceneNames, IsSceneAvailable);
     public float FadeOpacity { get; private set; }
     internal string NextLevelScene => CurrentLevelIndex >= 0 && CurrentLevelIndex + 1 < LevelCount
         ? levelSceneNames[CurrentLevelIndex + 1] : null;
 
     private bool sceneChangeRequested;
+    private float fallingUntil;
+    private SceneTransition exit;
+    private bool LeavingShaft => exit != null && exit.Started;
+
+    // The grate starts a straight drop. Walking against the rim during the fall can pin
+    // the capsule to the wall. Leave pause and restart available throughout.
+    private void BindLevelTransitions(Scene scene)
+    {
+        // SceneTransition fades in real time and only hands off while Playing.
+        exit = scene.name == KitchenVentilationScene ? FindFirstObjectByType<SceneTransition>() : null;
+        fallingUntil = 0f;
+        if (scene.name != KitchenScene)
+            return;
+
+        var grate = FindFirstObjectByType<BreakableFloorController>();
+        var swimmer = FindFirstObjectByType<SwimmingController>();
+        if (grate != null && swimmer != null)
+        {
+            grate.OnBreak += BeginDrop;
+            swimmer.Entered += EndDrop;
+        }
+    }
+
+    // A scaled-time fallback keeps control recoverable even if the water is disabled.
+    private void BeginDrop() => fallingUntil = Time.time + 1.5f;
+    private void EndDrop(float _) => fallingUntil = 0f;
 
     private void Awake()
     {
@@ -86,7 +112,7 @@ public sealed class GameManager : MonoBehaviour
             RestartCurrentScene();
         }
 
-        if (State == GameState.Playing && GameInput.GetKeyDown(KeyCode.N))
+        if (IsInputEnabled && GameInput.GetKeyDown(KeyCode.N))
         {
             CompleteCurrentLevel();
         }
@@ -164,7 +190,7 @@ public sealed class GameManager : MonoBehaviour
 
     public void RestartCurrentScene()
     {
-        if ((State != GameState.Playing && State != GameState.Paused) || sceneChangeRequested)
+        if ((State != GameState.Playing && State != GameState.Paused) || sceneChangeRequested || LeavingShaft)
         {
             return;
         }
@@ -180,7 +206,7 @@ public sealed class GameManager : MonoBehaviour
 
     public void SetPaused(bool paused)
     {
-        if (sceneChangeRequested || (paused && State != GameState.Playing))
+        if (sceneChangeRequested || LeavingShaft || (paused && State != GameState.Playing))
         {
             return;
         }
@@ -260,6 +286,7 @@ public sealed class GameManager : MonoBehaviour
             entrance = LevelEntrance.FindIn(scene);
         }
 
+        BindLevelTransitions(scene);
         SceneReady?.Invoke(scene.name);
         yield return FadeTo(0f);
 
