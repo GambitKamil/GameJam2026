@@ -57,10 +57,10 @@ public sealed partial class RouteOverlay
         shortcuts.gameObject.SetActive(false);
 
         controlGuide = PlacePanel("Control Guide", gameplayHud, Vector2.one,
-            new Vector2(-24f, -67f), new Vector2(288f, 226f));
-        Region("Guide Rule", controlGuide, new Rect(0f, 0f, 288f, 2f), EdgeColor);
-        controlKeys = CreateHudLabel(controlGuide, "Keys", new Rect(16f, 13f, 86f, 196f), 17, TitleText, true);
-        controlActions = CreateHudLabel(controlGuide, "Actions", new Rect(104f, 13f, 170f, 196f), 17, SteelText);
+            new Vector2(-24f, -102f), new Vector2(360f, 226f));
+        Region("Guide Rule", controlGuide, new Rect(0f, 0f, 360f, 2f), EdgeColor);
+        controlKeys = CreateHudLabel(controlGuide, "Keys", new Rect(16f, 13f, 106f, 196f), 17, TitleText, true);
+        controlActions = CreateHudLabel(controlGuide, "Actions", new Rect(134f, 13f, 212f, 196f), 17, SteelText);
         controlKeys.alignment = controlActions.alignment = TextAlignmentOptions.TopLeft;
         controlKeys.lineSpacing = controlActions.lineSpacing = 20f;
         controlGuide.gameObject.SetActive(false);
@@ -108,8 +108,8 @@ public sealed partial class RouteOverlay
         levelCount.text = $"SCENE {level} / {total}";
         levelTitle.text = description.Title;
         objective.text = description.Objective;
-        controlKeys.text = description.Keys + "\nA / D twice\nR";
-        controlActions.text = description.Actions + "\nChange direction\nRestart scene";
+        controlKeys.text = description.Keys + "\nR";
+        controlActions.text = description.Actions + "\nRestart scene";
         float guideHeight = Mathf.Ceil(Mathf.Max(controlKeys.preferredHeight, controlActions.preferredHeight));
         controlKeys.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, guideHeight + 2f);
         controlActions.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, guideHeight + 2f);
@@ -232,11 +232,11 @@ public sealed partial class RouteOverlay
     private static (string Title, string Objective, string Keys, string Actions) DescribeLevel(string sceneName) => sceneName switch
     {
         GameManager.CellScene => ("Cell Block", "Find a way out of the cell.",
-            "A / D\nE\nQ\nHold LMB\nHold Ctrl", "Move\nInteract / eat\nTake bread\nAim, release to throw\nCrouch"),
+            "A / D\nE\nLMB drag\nLMB aim\nCtrl", "Move or turn\nTake bread / interact\nFlick to throw bread\nRelease to cast rope\nCrouch"),
         GameManager.CorridorScene => ("Service Corridor", "Get past the guard to the kitchen.",
-            "A / D\nE\nHold Ctrl", "Move\nGrab / release cart\nCrouch / push quietly"),
+            "A / D\nE\nCtrl\nShift\nSpace", "Walk / swing\nGrab or release\nSneak / slide\nRun during chase\nJump / let go"),
         GameManager.KitchenScene => ("Kitchen", "Find a way through to the laundry.",
-            "A / D\nE\nSpace", "Move / push crates\nInteract\nClimb"),
+            "A / D\nW / S\nE\nHold E\nSpace", "Move / push crates\nSwim up / dive\nInteract\nTurn valve\nClimb"),
         GameManager.KitchenVentilationScene => ("Ventilation Shaft", "Reach the far end of the shaft.",
             "A / D\nE\nQ\nF\nShift\nSpace", "Move\nInteract / grab cart\nHide / climb out\nCart brake\nRun\nJump"),
         _ => (sceneName, "Find the exit.", "A / D\nE", "Move\nInteract")
